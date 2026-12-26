@@ -46,11 +46,11 @@ public final class GitHubReleases {
 	}
 
 	public static String owner() {
-		return firstNonBlank(ownerOverride, property("github_owner"));
+		return resolved(ownerOverride, property("github_owner"));
 	}
 
 	public static String repo() {
-		return firstNonBlank(repoOverride, property("github_repo"));
+		return resolved(repoOverride, property("github_repo"));
 	}
 
 	/** Tests pin a repository without rewriting the baked-in properties. */
@@ -162,8 +162,12 @@ public final class GitHubReleases {
 		}
 	}
 
-	private static String firstNonBlank(String override, String baked) {
-		if (override != null && !override.isBlank()) return override.trim();
+	/**
+	 * A non-null override replaces the baked-in value, including a blank string so tests can force the lookup off after
+	 * {@code github_owner} and {@code github_repo} are set.
+	 */
+	private static String resolved(String override, String baked) {
+		if (override != null) return override.trim();
 		return baked == null ? "" : baked;
 	}
 }

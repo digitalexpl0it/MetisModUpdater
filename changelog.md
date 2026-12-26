@@ -29,6 +29,7 @@ This fork starts from AutoModpack 5.0.0-rc.11. Player-facing notes for earlier u
 ### GitHub build
 
 - Plugin lookup asks the Gradle Plugin Portal before Maven Central, and Maven Central downloads can come from Google's mirror. GitHub runners otherwise fail while resolving the Foojay toolchain plugin.
+- A blank GitHub repository override now turns the self-update lookup off even after `github_owner` and `github_repo` are set. Windows core tests failed because the unconfigured lookup still used the baked-in Metis repository.
 
 ### Join hash sync and jar install
 

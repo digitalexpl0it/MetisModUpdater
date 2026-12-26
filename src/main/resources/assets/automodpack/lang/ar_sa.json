@@ -724,5 +724,11 @@
   "automodpack.manualDownload.pending": "انقر للفتح على CurseForge",
   "automodpack.manualDownload.done": "تم التنزيل",
   "automodpack.manualDownload.openAll": "فتح الكل",
-  "automodpack.manualDownload.openFolder": "فتح المجلد"
+  "automodpack.manualDownload.openFolder": "فتح المجلد",
+  "automodpack.welcome.title": "Welcome!",
+  "automodpack.welcome.titleNamed": "Welcome, %s!",
+  "automodpack.welcome.server": "Server: %s",
+  "automodpack.welcome.automatic": "We'll get all the mods you need to play on this server.",
+  "automodpack.welcome.risk": "Press Accept only if you trust this server. Mods can run on your computer.",
+  "automodpack.welcome.accept": "Accept"
 }

@@ -6,8 +6,8 @@ license = "LGPL-3.0-or-later"
 modId = "automodpack"
 version = "${version}"
 displayName = "AutoModpack"
-displayURL = "https://modrinth.com/mod/automodpack"
-authors = "Skidam"
+displayURL = "https://github.com/digitalexpl0it/MetisModUpdater"
+authors = "Skidam, DigitalExpl0it"
 description = '''
 
 '''

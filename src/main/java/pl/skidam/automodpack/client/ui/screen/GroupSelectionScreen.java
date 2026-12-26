@@ -168,13 +168,24 @@ public class GroupSelectionScreen extends VersionedScreen {
 			Set<String> newGroups,
 			ReviewConsent actions,
 			Consumer<SelectionIntent> selectionAction) {
+		return forReview(parent, target, origin, newGroups, actions, selectionAction, null);
+	}
+
+	public static GroupSelectionScreen forReview(
+			Screen parent,
+			SelectedModpackTarget target,
+			String origin,
+			Set<String> newGroups,
+			ReviewConsent actions,
+			Consumer<SelectionIntent> selectionAction,
+			Runnable cancelAction) {
 		Objects.requireNonNull(target, "target");
 		Objects.requireNonNull(selectionAction, "selectionAction");
 		Session session = new SessionData(
 				"automodpack.selection.preview", true, null, target.selection().intent(), origin == null ? "" : origin,
 				newGroups, () -> actions != null && actions.reviewClosed().getAsBoolean(),
 				() -> actions == null ? null : actions.sourceAvailability().get(), previewSubmit(selectionAction),
-				groupId -> {}, null);
+				groupId -> {}, cancelAction);
 		return new GroupSelectionScreen(parent, target.manifest(), session);
 	}
 

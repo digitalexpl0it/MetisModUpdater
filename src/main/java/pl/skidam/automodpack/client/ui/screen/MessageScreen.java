@@ -54,7 +54,8 @@ public class MessageScreen extends VersionedScreen {
 	/** Vanilla's bordered EditBox draws its text 4px inside each edge. */
 	private static final int FIELD_TEXT_INSET = 4;
 	/** The prompts of a join, drawn as cards. */
-	private static final Set<Prompt.Kind> CARDS = Set.of(Prompt.Kind.OFFER, Prompt.Kind.VALIDATION, Prompt.Kind.SKIP);
+	private static final Set<Prompt.Kind> CARDS = Set
+			.of(Prompt.Kind.OFFER, Prompt.Kind.VALIDATION, Prompt.Kind.SKIP, Prompt.Kind.WELCOME);
 
 	private record Button(Component label, Runnable onPress, ActionAreaLayout.Role role) {}
 

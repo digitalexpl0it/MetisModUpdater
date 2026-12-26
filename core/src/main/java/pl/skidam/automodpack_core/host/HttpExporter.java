@@ -24,6 +24,7 @@ import pl.skidam.automodpack_core.modpack.generation.GenerationHosting;
 import pl.skidam.automodpack_core.modpack.group.GroupManifest;
 import pl.skidam.automodpack_core.platforms.PlatformSourceLookup;
 import pl.skidam.automodpack_core.protocol.ContractRoutes;
+import pl.skidam.automodpack_core.protocol.HostJar;
 import pl.skidam.automodpack_core.signing.HeadSignature;
 import pl.skidam.automodpack_core.signing.SigningKeyStore;
 import pl.skidam.automodpack_core.storage.ModpackContentType;
@@ -177,6 +178,11 @@ public final class HttpExporter {
 		}
 		if (head != null) {
 			writeAtomically(head, target.resolve(GenerationHosting.HEAD_DOCUMENT_KEY));
+			written++;
+		}
+		var hostJar = HostJar.current();
+		if (hostJar.isPresent()) {
+			copyAtomically(hostJar.get().file(), target.resolve(ContractRoutes.AUTOMODPACK_JAR_KEY));
 			written++;
 		}
 		return new Result.Exported(written, omitted, unresolvable);

@@ -10,6 +10,8 @@ public final class ContractRoutes {
 	public static final String HEAD_SIGNATURE_KEY = "head.sig";
 	/** The signature over the served advertisement; served wherever the advertisement is, never exported. */
 	public static final String ADVERTISE_SIGNATURE_KEY = "advertise.sig";
+	/** The running AutoModpack jar, unauthenticated like the advertisement so a mismatched client can replace itself. */
+	public static final String AUTOMODPACK_JAR_KEY = "automodpack-mod.jar";
 
 	private ContractRoutes() {}
 
@@ -18,6 +20,7 @@ public final class ContractRoutes {
 		if (target.equals("/" + ADVERTISE_KEY)) return ADVERTISE_KEY;
 		if (target.equals("/" + HEAD_SIGNATURE_KEY)) return HEAD_SIGNATURE_KEY;
 		if (target.equals("/" + ADVERTISE_SIGNATURE_KEY)) return ADVERTISE_SIGNATURE_KEY;
+		if (target.equals("/" + AUTOMODPACK_JAR_KEY)) return AUTOMODPACK_JAR_KEY;
 		if (target.equals("/" + GenerationHosting.HEAD_DOCUMENT_KEY)) return GenerationHosting.HEAD_DOCUMENT_KEY;
 		if (target.equals("/" + GenerationHosting.JOURNAL_KEY)) return GenerationHosting.JOURNAL_KEY;
 		if (target.startsWith("/objects/")) {

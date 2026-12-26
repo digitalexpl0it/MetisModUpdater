@@ -186,7 +186,7 @@ class PackVisitTest {
 		assertNull(storage.activePointer());
 
 		assertEquals(JoinOutcome.CONTINUE, join(pack(SERVER_PACK, "theirs, newer", first, "zoomify")));
-		assertEquals(1, screens.reviews);
+		assertEquals(0, screens.reviews, "a trusted later update installs without a review");
 	}
 
 	@Test
@@ -213,7 +213,7 @@ class PackVisitTest {
 
 		join(theirs);
 
-		assertEquals(1, screens.reviews);
+		assertEquals(0, screens.reviews, "Accept already trusted the pack");
 	}
 
 	@Test
@@ -396,8 +396,9 @@ class PackVisitTest {
 
 		ownMod("sodium");
 		join(theirs);
-		assertEquals(1, screens.reviews);
-		assertEquals(List.of("mods/hotwire.jar", "mods/sodium.jar"), screens.ownMods);
+		assertEquals(0, screens.reviews, "later updates keep the player's own mods");
+		assertTrue(client.exists("mods/hotwire.jar"));
+		assertTrue(client.exists("mods/sodium.jar"));
 	}
 
 	@ParameterizedTest
@@ -434,14 +435,14 @@ class PackVisitTest {
 		client.restore(1);
 		launch();
 		join(theirs);
-		assertTrue(screens.moveTicked, "the player moved it for this pack before");
+		assertTrue(client.exists("mods/own.jar"));
 
 		client.restore(1);
 		launch();
 		ownMod("sodium");
 		join(theirs);
-		assertEquals(List.of("mods/own.jar", "mods/sodium.jar"), screens.ownMods);
-		assertFalse(screens.moveTicked, "sodium is new");
+		assertTrue(client.exists("mods/own.jar"));
+		assertTrue(client.exists("mods/sodium.jar"));
 	}
 
 	@Test
@@ -457,7 +458,7 @@ class PackVisitTest {
 		client.restore(1);
 		launch();
 		join(theirs);
-		assertFalse(screens.moveTicked, "the player kept it last time");
+		assertTrue(client.exists("mods/own.jar"));
 	}
 
 	@Test
@@ -490,8 +491,8 @@ class PackVisitTest {
 		try (ModpackUpdater updater = new ModpackUpdater(
 				storage, client.loader, theirs, PackSession.Source.offline())) {
 			assertEquals(
-					undone ? ApplyPolicy.LaunchAction.WAIT_FOR_REVIEW : ApplyPolicy.LaunchAction.APPLY,
-					updater.decideLaunch(false, true, () -> true).action());
+					ApplyPolicy.LaunchAction.APPLY, updater.decideLaunch(false, true, () -> true).action(),
+					"own mods stay beside the pack");
 		}
 	}
 
@@ -502,7 +503,7 @@ class PackVisitTest {
 		SelectedModpackTarget theirs = pack(SERVER_PACK, "theirs", null, "zoomify");
 		screens.movesOwnMods = true;
 		join(theirs);
-		assertFalse(client.exists("mods/own.jar"));
+		assertTrue(client.exists("mods/own.jar"), "first install keeps the player's own mods");
 		LaunchApplyState.setAllowsUnverifiedLaunchWrites(storage, SERVER_PACK, true);
 		screens.reviews = 0;
 		screens.ownMods = List.of();
@@ -524,9 +525,8 @@ class PackVisitTest {
 	}
 
 	private void assertAskedAboutOwnMod() throws Exception {
-		assertEquals(1, screens.reviews);
-		assertEquals(List.of("mods/own.jar"), screens.ownMods);
-		assertFalse(client.exists("mods/own.jar"), "moved again, as answered");
+		assertEquals(0, screens.reviews, "own mods stay without a review");
+		assertTrue(client.exists("mods/own.jar"), "the player's own mod stays");
 		assertEquals(SERVER_PACK, storage.activeModpackId());
 		assertFalse(UpdateCommit.transactionPending(storage));
 	}

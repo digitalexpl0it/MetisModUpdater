@@ -59,7 +59,7 @@ class HostCommandsTest extends HostHarness {
 	}
 
 	@Test
-	void groupsThatDoNotStartTheGameArePublishedWithAWarning() throws Exception {
+	void groupsThatDoNotStartTheGameRefusePublishWhenARequiredModIsMissing() throws Exception {
 		installGeneratedRole();
 		TestEnvironment.swap(
 				EnvironmentType.SERVER, ModPlatform.FABRIC, "fabric", "1.21.1", "0.16.9", "test",
@@ -80,15 +80,14 @@ class HostCommandsTest extends HostHarness {
 			assertEquals(1, commands().preview(null));
 			assertTrue(sink.contains("missing_lib"), sink.text());
 			assertTrue(sink.contains("other_lib"), sink.text());
+			assertTrue(sink.contains("PUBLISHING THIS WOULD BE REFUSED"), sink.text());
 
-			for (String outcome : List.of("PUBLISHED", "NO_CHANGES")) {
-				sink.clear();
-				assertEquals(1, commands().generate(null, HostCommands.Notice.QUIET));
-				assertTrue(sink.contains(outcome), sink.text());
-				assertTrue(sink.contains("missing_lib"), sink.text());
-				assertFalse(sink.contains("other_lib"), sink.text());
-				assertTrue(sink.contains("problems with their mods: 1"), sink.text());
-			}
+			sink.clear();
+			assertEquals(1, commands().generate(null, HostCommands.Notice.QUIET));
+			assertTrue(sink.contains("FAILED:"), sink.text());
+			assertTrue(sink.contains("missing_lib"), sink.text());
+			assertTrue(sink.contains("Cannot publish: a default player would be missing a required mod"), sink.text());
+			assertFalse(sink.contains("PUBLISHED"), sink.text());
 		} finally {
 			LoaderServices.installVersionRules(previousRules);
 		}

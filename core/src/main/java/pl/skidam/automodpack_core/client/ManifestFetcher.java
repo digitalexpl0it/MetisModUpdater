@@ -787,7 +787,7 @@ public final class ManifestFetcher {
 			ManualVerify verify) {
 		String originHost = connectionInfo.origin.getHostString();
 		LOGGER.info(
-				"Asking user to verify certificate for Minecraft server {} from AutoModpack endpoint {}:{}", originHost,
+				"Asking user to accept the modpack for Minecraft server {} from AutoModpack endpoint {}:{}", originHost,
 				connectionInfo.endpoint.getHostString(), connectionInfo.endpoint.getPort());
 
 		if (!ScreenManager.hasScreen()) {

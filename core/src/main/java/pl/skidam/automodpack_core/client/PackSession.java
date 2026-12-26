@@ -28,10 +28,12 @@ import pl.skidam.automodpack_core.loader.ImplStore;
 import pl.skidam.automodpack_core.loader.LiveModService;
 import pl.skidam.automodpack_core.loader.LoaderServices;
 import pl.skidam.automodpack_core.loader.ModpackLoaderService;
+import pl.skidam.automodpack_core.modpack.ClientPlatform;
 import pl.skidam.automodpack_core.modpack.ModpackJsons;
 import pl.skidam.automodpack_core.modpack.SelectionIntent;
 import pl.skidam.automodpack_core.modpack.generation.JournalEntry;
 import pl.skidam.automodpack_core.modpack.generation.SelectedModpackTarget;
+import pl.skidam.automodpack_core.modpack.group.GroupManifest;
 import pl.skidam.automodpack_core.protocol.CertificateTrustCancelledException;
 import pl.skidam.automodpack_core.protocol.PackTransport;
 import pl.skidam.automodpack_core.screen.Changelogs;
@@ -161,6 +163,7 @@ class PackSession implements AutoCloseable, JoinSession.JoinUpdater {
 	private ExistingMods existingMods = ExistingMods.NONE;
 	private boolean archiveLocalMods;
 	private Boolean launchConsent;
+	private boolean groupsChosen;
 	private Review current;
 	private volatile JoinContinuation joinContinuation;
 
@@ -372,9 +375,10 @@ class PackSession implements AutoCloseable, JoinSession.JoinUpdater {
 		if (!reviewActive()) throw new IllegalStateException("Modpack review is no longer open");
 		apply.cancelBackgroundPrefetch();
 		apply.reselectTarget(intent);
+		groupsChosen = true;
 		if (installKind == InstallKind.FIRST_INSTALL) {
 			review();
-			ScreenManager.welcome(payload());
+			startConfirmedUpdate();
 			return;
 		}
 		ScreenManager.waiting(this::cancelFromPlayer);
@@ -402,13 +406,35 @@ class PackSession implements AutoCloseable, JoinSession.JoinUpdater {
 				close();
 				return UpdateOutcome.INCOMPLETE;
 			}
-			if (installKind == InstallKind.FIRST_INSTALL || !ApplyPolicy.needsReview(prepared)
-					|| returnsUnchanged(prepared)) {
-				Confirmation confirmation = installKind == InstallKind.FIRST_INSTALL ? Confirmation.ACCEPT_UNVERIFIED
-						: Confirmation.ACCEPT;
+			if (needsGroupChoice(prepared)) {
+				review(prepared);
+				apply.startBackgroundPrefetch(prepared);
+				boolean shown = ScreenManager.chooseGroups(
+						prepared.target(), apply.joinOrigin(), newChoosableGroups(prepared), reviewConsent(), () -> {
+							groupsChosen = true;
+							executor().execute(this::startUpdate);
+						}, () -> {
+							apply.cancelBackgroundPrefetch();
+							cancelReview();
+							detachOnDeclinedUpdate();
+							finishJoin(JoinOutcome.JOIN_CANCELLED, true);
+							close();
+						});
+				if (shown) return UpdateOutcome.REVIEW_OPENED;
+				groupsChosen = true;
+				apply.cancelBackgroundPrefetch();
+			}
+			boolean acknowledged = installKind == InstallKind.FIRST_INSTALL || launchWritesUnverified()
+					|| Boolean.TRUE.equals(launchConsent);
+			boolean auto = installKind == InstallKind.FIRST_INSTALL || !ApplyPolicy.needsReview(prepared)
+					|| returnsUnchanged(prepared);
+			if (auto && (acknowledged || !apply.planWritesUnverifiedJar(prepared.plan()))) {
+				Review commitReview = currentReview() != null ? currentReview() : review;
+				Confirmation confirmation = acknowledged ? Confirmation.ACCEPT_UNVERIFIED : Confirmation.ACCEPT;
 				UpdateOutcome outcome = commit(
-						review, () -> apply.completeAcquiredPlan(prepared, true),
-						new ModpackApply.Consent(false, launchConsent), confirmation, this::applyApproved);
+						commitReview, () -> apply.completeAcquiredPlan(prepared, true),
+						new ModpackApply.Consent(false, launchConsent != null ? launchConsent : acknowledged),
+						confirmation, this::applyApproved);
 				return outcome == null ? UpdateOutcome.INCOMPLETE : outcome;
 			}
 			Review previewReview = review(prepared);
@@ -516,7 +542,7 @@ class PackSession implements AutoCloseable, JoinSession.JoinUpdater {
 		boolean handedBack = false;
 		try {
 			ModpackApply.Prepared prepared = apply.planUpdate(InstallKind.INSTALLED, ExistingMods.NONE, false, false);
-			if (ApplyPolicy.reviewsNewGeneration(prepared)) {
+			if (ApplyPolicy.reviewsNewGeneration(prepared) || needsGroupChoice(prepared)) {
 				handedBack = true;
 				return SilentOutcome.NEEDS_REVIEW;
 			}
@@ -591,9 +617,10 @@ class PackSession implements AutoCloseable, JoinSession.JoinUpdater {
 	}
 
 	/**
-	 * One launch resolution: wait for the welcome, reuse the installed projection, or plan and decide. First install
-	 * waits for in-game review unless {@code trustedBootstrap} is set. Offline skips the live-connection guard because
-	 * the target was resolved from local storage; acquisition still fails loudly when content is missing locally.
+	 * One launch resolution: wait for group selection, reuse the installed projection, or plan and decide. First install
+	 * waits only when choosable groups still need a player choice, unless {@code trustedBootstrap} is set. Offline skips
+	 * the live-connection guard because the target was resolved from local storage; acquisition still fails loudly when
+	 * content is missing locally.
 	 */
 	LaunchDecision decideLaunch(boolean trustedBootstrap, boolean offline, Callable<Boolean> needsWork)
 			throws Exception {
@@ -604,13 +631,13 @@ class PackSession implements AutoCloseable, JoinSession.JoinUpdater {
 		}
 		if (!offline) apply.requireLiveConnection();
 		boolean firstInstall = !new ClientGenerationStore(storage).hasLocalState(target.manifest().modpackId());
-		if (firstInstall && !trustedBootstrap) {
+		if (firstInstall && !trustedBootstrap && needsGroupChoice(target, null)) {
 			try {
 				apply.preacquire();
 			} catch (ManualDownloadRequiredException e) {
 				LOGGER.info("The first install will ask the player for some files: {}", e.getMessage());
 			}
-			LOGGER.info("Launch apply is waiting for first-install review");
+			LOGGER.info("Launch apply is waiting for first-install group selection");
 			return new LaunchDecision(ApplyPolicy.LaunchAction.WAIT_FOR_REVIEW, null);
 		}
 		if (!firstInstall && launchCanReuse(needsWork)) {
@@ -628,11 +655,15 @@ class PackSession implements AutoCloseable, JoinSession.JoinUpdater {
 					InstalledPacks.noticeName(storage, target.manifest()));
 			return new LaunchDecision(ApplyPolicy.LaunchAction.SKIP_MANUAL_DOWNLOAD, null);
 		}
+		if (!trustedBootstrap && needsGroupChoice(prepared)) {
+			LOGGER.info("Launch apply is waiting for group selection");
+			return new LaunchDecision(ApplyPolicy.LaunchAction.WAIT_FOR_REVIEW, prepared);
+		}
 		ApplyPolicy.LaunchAction action = ApplyPolicy.launchDecision(
 				prepared.installKind(),
 				prepared.plan().restartReasons().contains(UpdatePlan.RestartReason.MANUAL_VERSION_SWITCH),
 				leavesNewLocalMods(prepared), apply.planWritesUnverifiedJar(prepared.plan()), trustedBootstrap,
-				launchWritesUnverified(), ApplyPolicy.needsReview(prepared));
+				launchWritesUnverified(), ApplyPolicy.needsReview(prepared), prepared.plan().hasWork());
 		if (action == ApplyPolicy.LaunchAction.SKIP_MANUAL_VERSION) {
 			LOGGER.warn(
 					"Launch apply skipped: the selected pack needs Minecraft {} ({}) and this launcher cannot switch versions automatically - join the server in-game to sync it, then set the instance's version manually",
@@ -662,7 +693,7 @@ class PackSession implements AutoCloseable, JoinSession.JoinUpdater {
 					"Automatic restart loop detected. AutoModpack already requested two rapid restarts for the same correction state.");
 			LOGGER.error("Corrections were applied but still require a restart: {}", applied.restartReasons());
 			LOGGER.error(
-					"Another automatic restart was suppressed. The modpack may not be fully active; inspect the surrounding logs and report recurring issues at https://github.com/Skidamek/AutoModpack/issues");
+					"Another automatic restart was suppressed. The modpack may not be fully active; inspect the surrounding logs and report recurring issues at https://github.com/digitalexpl0it/MetisModUpdater/issues");
 			markNotLoaded(applied);
 			return;
 		}
@@ -901,9 +932,12 @@ class PackSession implements AutoCloseable, JoinSession.JoinUpdater {
 	}
 
 	private UpdateOutcome reactivate() throws Exception {
-		return select(apply::planSwitch, apply.modpackName(), null, prepared -> !returnsUnchanged(prepared))
-				? UpdateOutcome.REVIEW_OPENED
-				: UpdateOutcome.INCOMPLETE;
+		return select(
+				apply::planSwitch, apply.modpackName(), null,
+				prepared -> needsGroupChoice(prepared) || ApplyPolicy.needsReview(prepared)
+						|| apply.planWritesUnverifiedJar(prepared.plan()) && !launchWritesUnverified()
+								&& !returnsUnchanged(prepared)) ? UpdateOutcome.REVIEW_OPENED
+										: UpdateOutcome.INCOMPLETE;
 	}
 
 	// --- visits: a pack loaded only while the player is on its server ---
@@ -1288,21 +1322,75 @@ class PackSession implements AutoCloseable, JoinSession.JoinUpdater {
 	}
 
 	/**
-	 * Opens the first-install review: scans the loader-visible mods for the cleanup consent, installs the review, and
-	 * shows the welcome screen. The caller has already established that the pack has no local state.
+	 * Starts the first install: keeps the player's own mods, trusts the pack after Accept, and either asks for group
+	 * selection or downloads immediately. The caller has already established that the pack has no local state.
 	 */
 	void beginFirstInstallReview() throws IOException, InterruptedException {
 		WorkStatus.phase(WorkStatus.Phase.CHECKING);
 		installKind = InstallKind.FIRST_INSTALL;
-		LOGGER.info("First-time install; scanning existing mods before the review screen");
+		LOGGER.info("First-time install; keeping existing mods and starting the download");
 		apply.startSourceFetch();
 		if (apply.isCancelled()) throw new InterruptedException("Modpack update cancelled by the player");
 		firstInstallLocalModPaths = ExistingMods.scan(storage);
 		existingMods = ExistingMods.keep();
-		launchConsent = null;
+		launchConsent = true;
+		groupsChosen = false;
 		if (apply.isCancelled()) throw new InterruptedException("Modpack update cancelled by the player");
 		review();
-		ScreenManager.welcome(payload());
+		if (needsGroupChoice(apply.target(), null)) {
+			boolean shown = ScreenManager.chooseGroups(
+					apply.target(), apply.joinOrigin(), Set.of(), reviewConsent(), this::startConfirmedUpdate,
+					this::cancelFromPlayer);
+			if (shown) return;
+			groupsChosen = true;
+		}
+		startConfirmedUpdate();
+	}
+
+	private boolean needsGroupChoice(ModpackApply.Prepared prepared) {
+		try {
+			return needsGroupChoice(prepared.target(), prepared);
+		} catch (RuntimeException e) {
+			LOGGER.warn("Could not decide whether group selection is needed", e);
+			return false;
+		}
+	}
+
+	private boolean needsGroupChoice(SelectedModpackTarget target, ModpackApply.Prepared prepared) {
+		if (groupsChosen || target == null) return false;
+		GroupManifest manifest = target.manifest();
+		boolean choosable = manifest.hasChoosableGroups()
+				|| ClientPlatform.current() == null && manifest.hasDeclaredPlatforms();
+		if (!choosable) return false;
+		SelectionIntent saved = savedSelection(manifest.modpackId());
+		if (saved == null) return true;
+		return !newChoosableGroups(prepared).isEmpty();
+	}
+
+	private Set<String> newChoosableGroups(ModpackApply.Prepared prepared) {
+		if (prepared == null) return Set.of();
+		try {
+			Set<String> news = apply.preview(prepared).groupConsequences().newGroups();
+			Set<String> choosable = new LinkedHashSet<>();
+			GroupManifest manifest = prepared.target().manifest();
+			for (String groupId : news) {
+				GroupManifest.Group group = manifest.groups().get(groupId);
+				if (group != null && group.selection().choosable()) choosable.add(groupId);
+			}
+			return choosable;
+		} catch (IOException e) {
+			LOGGER.warn("Could not read new optional groups", e);
+			return Set.of();
+		}
+	}
+
+	private SelectionIntent savedSelection(String modpackId) {
+		try {
+			return storage.selections().get(modpackId).orElse(null);
+		} catch (RuntimeException e) {
+			LOGGER.warn("The saved group selection of {} could not be read", modpackId, e);
+			return null;
+		}
 	}
 
 	// --- the review gate ---

@@ -373,7 +373,8 @@ public final class GroupBootCheck {
 	private BootReport.Problem problem(Finding finding, boolean everyPlatform) {
 		List<String> lines = new ArrayList<>();
 		describe(finding, lines);
-		return new BootReport.Problem(headline(finding, everyPlatform), lines, finding.byDefault);
+		boolean requiredByDefault = finding.byDefault && finding.cause.kind() == BootCause.Kind.REQUIRED;
+		return new BootReport.Problem(headline(finding, everyPlatform), lines, finding.byDefault, requiredByDefault);
 	}
 
 	private String headline(Finding finding, boolean everyPlatform) {

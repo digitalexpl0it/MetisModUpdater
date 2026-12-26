@@ -214,7 +214,6 @@ class ReviewTest {
 			ModpackUpdater updater = new ModpackUpdater(
 					storage, loader, target, ModpackUpdater.Source.live(connection(), transport));
 			updater.beginFirstInstallReview();
-			updater.startConfirmedUpdate();
 			assertTrue(
 					loader.planning.await(30, TimeUnit.SECONDS),
 					"the confirmed review blocks inside planning before the commit gate");

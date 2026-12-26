@@ -137,10 +137,14 @@ class ApplyPolicyTest {
 
 	static Stream<ReviewRow> reviewRows() {
 		return Stream.of(
-				new ReviewRow("a first install always asks for review", ReviewScenario.FIRST_INSTALL, true),
-				new ReviewRow("a new unverified jar asks for review", ReviewScenario.UNVERIFIED_JAR, true),
-				new ReviewRow("removing a mod the pack shipped asks for review", ReviewScenario.REMOVED_PACK_MOD, true),
-				new ReviewRow("changing a mod the pack ships asks for review", ReviewScenario.CHANGED_PACK_MOD, true),
+				new ReviewRow("a first install does not ask for review", ReviewScenario.FIRST_INSTALL, false),
+				new ReviewRow("a new unverified jar does not ask for review", ReviewScenario.UNVERIFIED_JAR, false),
+				new ReviewRow(
+						"removing a mod the pack shipped does not ask for review", ReviewScenario.REMOVED_PACK_MOD,
+						false),
+				new ReviewRow(
+						"changing a mod the pack ships does not ask for review", ReviewScenario.CHANGED_PACK_MOD,
+						false),
 				new ReviewRow(
 						"a standard mod the player added does not ask for review", ReviewScenario.PLAYER_STANDARD_MOD,
 						false),

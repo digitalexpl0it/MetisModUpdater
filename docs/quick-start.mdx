@@ -4,24 +4,23 @@ This guide sets up a server with AutoModpack and connects the first player.
 
 ## 1. Set up the server
 
-1. Download AutoModpack from [Modrinth](https://modrinth.com/mod/automodpack) or [CurseForge](https://www.curseforge.com/minecraft/mc-mods/automodpack). One jar works for every supported Minecraft version and mod loader.
-2. Put the jar in the server's `mods` folder.
+1. Use this fork's AutoModpack jar (`automodpack-5.0.0-metis.*`). Official Modrinth and CurseForge builds stay on the upstream line.
+2. Put the jar in the server's `mods` folder. The first install on every machine is by hand.
 3. Start the server.
 
-AutoModpack now publishes the pack. By default it contains the mods from the server's `mods` folder except mods that only work on a server, the `kubejs` folder except `kubejs/server_scripts`, and the files directly in `emotes`. Players download it through the normal Minecraft port, so you open no new port.
+AutoModpack now publishes the pack. By default it contains mods from the server's `mods` folder, including nested jars, except mods that only work on a server; the `kubejs` folder except `kubejs/server_scripts`; files directly in `emotes`; and `resourcepacks`, `defaultconfigs`, `datapacks`, `global_packs`, `config/openloader`, and `config/paxi`. Datapacks in the world folder named by `level-name` in `server.properties` ship to players as `datapacks/`. World saves themselves stay on the server. If a default player would be missing a required mod, publishing is refused. Players download it through the normal Minecraft port, so you open no new port.
 
 ## 2. Join with a player
 
-1. Run `/automodpack invite <your-server-address>` on the server. It prints your address with the server's fingerprint added.
-2. Make a new instance with the same Minecraft version and mod loader as the server.
-3. Put only the AutoModpack jar in its `mods` folder.
-4. Start the game, put that address in **Add Server**, and join. Players who use it never see the verification screen.
-5. Press **Install**.
-6. When it finishes, press **Close game**, start the game again, and join.
+1. Make a new instance with the same Minecraft version and mod loader as the server.
+2. Put only the AutoModpack jar in its `mods` folder.
+3. Start the game, put the server address in **Add Server**, and join.
+4. Press **Accept** on **Welcome**. If the pack has optional groups, choose them and continue.
+5. When the download finishes, press **Close game**, start the game again, and join.
 
 If this works with only AutoModpack installed, your setup is right, and any later problem is about the pack's content.
 
-Share the same address with your players. To save them steps 2 and 3, run `/automodpack host bootstrap pin <your-server-address>`, which writes [starter packs](hosting#bootstrap-files) they import into their launcher. Put the address in quotes if it has a port.
+Share the same address with your players. A [pinned address](security#pinned-address) from `/automodpack invite <your-server-address>` or a [DNS record](security#dns-record) skips **Welcome**. To save them the instance steps, run `/automodpack host bootstrap pin <your-server-address>`, which writes [starter packs](hosting#bootstrap-files) they import into their launcher. Put the address in quotes if it has a port.
 
 [For players](players) explains what players see on the first join and after updates.
 

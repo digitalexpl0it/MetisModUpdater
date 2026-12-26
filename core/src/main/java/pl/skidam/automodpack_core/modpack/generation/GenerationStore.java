@@ -116,6 +116,11 @@ public final class GenerationStore {
 		return objectsDirectory;
 	}
 
+	/** The policy document a journal sequence served, after the content-token check. */
+	public GroupManifest manifestAt(long seq) throws IOException {
+		return locked(() -> verifiedPolicy(journal.entryAt(seq)));
+	}
+
 	public Optional<Current> loadCurrent() throws IOException {
 		return reading(this::peek);
 	}

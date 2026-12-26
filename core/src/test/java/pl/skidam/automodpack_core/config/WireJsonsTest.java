@@ -79,6 +79,9 @@ class WireJsonsTest {
 		advertise.secretRequired = true;
 		advertise.pack = new WireJsons.PackSummaryFields("pack-id", "My Pack", 42, 9999L);
 		advertise.route = route;
+		advertise.jarSha1 = "a".repeat(40);
+		advertise.jarSize = 1234L;
+		advertise.jarFileName = "automodpack-5.0.0-metis.1.jar";
 		WireJsons.AdvertiseFields parsed = WireJsons.AdvertiseFields.fromJson(advertise.toJson());
 		assertEquals(WireJsons.WIRE_CONTRACT_VERSION, parsed.contract);
 		assertEquals("5.0.0-rc.8", parsed.version);
@@ -94,6 +97,9 @@ class WireJsonsTest {
 		assertEquals(ModpackConnectionMode.HOLEPUNCH, parsed.route.mode);
 		assertEquals("play.example.com", parsed.route.host);
 		assertEquals(24454, parsed.route.port);
+		assertEquals("a".repeat(40), parsed.jarSha1);
+		assertEquals(1234L, parsed.jarSize);
+		assertEquals("automodpack-5.0.0-metis.1.jar", parsed.jarFileName);
 		assertNull(WireJsons.AdvertiseFields.fromJson(new WireJsons.AdvertiseFields().toJson()).pack);
 	}
 

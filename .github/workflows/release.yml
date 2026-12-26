@@ -127,10 +127,6 @@ jobs:
       - name: Publish Minecraft mod
         uses: Kir-Antipov/mc-publish@c23376546a97f5ba7984e94445da359459b14419 # v3.3.2
         with:
-          modrinth-id: k68glP2e
-          modrinth-token: ${{ secrets.MODRINTH_API_TOKEN }}
-          curseforge-id: 639211
-          curseforge-token: ${{ secrets.CF_API_TOKEN }}
           github-tag: ${{ needs.prepare.outputs.tag }}
           github-token: ${{ github.token }}
 
@@ -146,7 +142,5 @@ jobs:
           dependencies: ''
 
           github-changelog: ${{ needs.prepare.outputs.changelog }}
-          modrinth-changelog: ${{ needs.prepare.outputs.changelog }}
-          curseforge-changelog: ${{ needs.prepare.outputs.changelog }}
           retry-attempts: 3
           retry-delay: 10000

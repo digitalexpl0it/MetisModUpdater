@@ -2,6 +2,7 @@ package pl.skidam.automodpack_core.screen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -91,23 +92,32 @@ class PromptsTest {
 	}
 
 	@Test
-	void onlyAServerWithAFingerprintShowsAPinnedAddressAsTheExample() {
-		Prompt server = Prompts
-				.fingerprintVerification("ab".repeat(32), "ab".repeat(32), true, "play.example.com:25565");
-		assertEquals(new Prompt.Literal("play.example.com#amp2=..."), server.field().placeholder());
+	void firstJoinAsksOnlyToAcceptOrCancel() {
+		Prompt welcome = Prompts.welcomeJoin("play.example.com:25565");
+		assertEquals(Prompt.Kind.WELCOME, welcome.kind());
+		assertEquals(Prompts.CANCEL, welcome.closeAnswer());
+		assertEquals(0, welcome.enabledAfterSeconds());
+		assertNull(welcome.field());
+		assertTrue(hasAnswer(welcome, Prompts.ACCEPT));
+		assertTrue(hasAnswer(welcome, Prompts.CANCEL));
+		assertFalse(hasAnswer(welcome, Prompts.VERIFY));
+		assertFalse(hasAnswer(welcome, Prompts.SKIP));
+		assertTrue(welcome.title() instanceof Prompt.Text title && "automodpack.welcome.title".equals(title.key()));
+		assertTrue(
+				welcome.headers().get(0).line() instanceof Prompt.Text server
+						&& "automodpack.welcome.server".equals(server.key())
+						&& server.args().equals(List.of("play.example.com")));
 
-		Prompt certificate = Prompts.fingerprintVerification("ab".repeat(32), "play.example.com:25565");
-		assertEquals(
-				Prompt.Text.of("automodpack.validation.fingerprint.field"), certificate.field().placeholder(),
-				"a pinned address never matches a bare certificate fingerprint");
-	}
-
-	@Test
-	void skippingStaysAsStrictAsBefore() {
-		Prompt skip = Prompts.skipVerification("play.example.com:25565");
-		assertEquals(10, skip.enabledAfterSeconds());
-		assertEquals(Prompt.Match.PHRASE, skip.field().match());
-		assertEquals(Prompts.BACK, skip.closeAnswer());
+		Prompts.playerName(() -> "Steve");
+		try {
+			Prompt named = Prompts.welcomeJoin("localhost");
+			assertTrue(
+					named.title() instanceof Prompt.Text titleNamed
+							&& "automodpack.welcome.titleNamed".equals(titleNamed.key())
+							&& titleNamed.args().equals(List.of("Steve")));
+		} finally {
+			Prompts.playerName(() -> "");
+		}
 	}
 
 	private static boolean hasAnswerLabelKey(Prompt prompt, String answer, String key) {

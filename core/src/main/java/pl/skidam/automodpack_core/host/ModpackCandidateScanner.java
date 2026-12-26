@@ -1,6 +1,7 @@
 package pl.skidam.automodpack_core.host;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -21,6 +22,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Objects;
+import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -203,6 +205,7 @@ public final class ModpackCandidateScanner {
 					}
 				}
 			}
+			collectWorldDatapacks(request, rulesByGroup, sources, ruleExclusions);
 		}
 
 		List<CompletableFuture<PathResult>> futures = new ArrayList<>();
@@ -571,6 +574,104 @@ public final class ModpackCandidateScanner {
 				failure.addSuppressed(e);
 			}
 		}
+	}
+
+	/**
+	 * Dedicated servers keep datapacks under {@code <level-name>/datapacks}. Integrated and LAN worlds keep them under
+	 * {@code saves/<level-name>/datapacks}. Those files publish as {@code datapacks/} so clients receive book and data
+	 * content without the rest of the world folder.
+	 */
+	private static void collectWorldDatapacks(
+			Request request,
+			Map<String, GroupRules> rulesByGroup,
+			Map<String, SourcePair> sources,
+			List<ExcludedCandidate> ruleExclusions) throws CandidateBuildException {
+		List<String> datapackGroups = rulesByGroup.entrySet()
+				.stream()
+				.filter(entry -> syncsDatapacks(entry.getValue()))
+				.map(Map.Entry::getKey)
+				.toList();
+		if (datapackGroups.isEmpty()) return;
+
+		String levelName = levelName(request.serverRoot());
+		Path worldRoot = request.serverRoot().resolve(levelName).normalize();
+		if (!worldRoot.startsWith(request.serverRoot())) {
+			throw new CandidateBuildException("level-name escapes the server folder: " + levelName);
+		}
+		Path dedicated = worldRoot.resolve("datapacks");
+		Path savesRoot = request.serverRoot().resolve("saves").resolve(levelName).normalize();
+		if (!savesRoot.startsWith(request.serverRoot())) {
+			throw new CandidateBuildException("level-name escapes the server folder: " + levelName);
+		}
+		Path lan = savesRoot.resolve("datapacks");
+		collectDatapackDirectory(
+				dedicated, levelName + "/datapacks", datapackGroups, rulesByGroup, sources, ruleExclusions);
+		if (!lan.equals(dedicated)) {
+			collectDatapackDirectory(
+					lan, "saves/" + levelName + "/datapacks", datapackGroups, rulesByGroup, sources, ruleExclusions);
+		}
+	}
+
+	private static void collectDatapackDirectory(
+			Path datapacks,
+			String sourceLabel,
+			List<String> datapackGroups,
+			Map<String, GroupRules> rulesByGroup,
+			Map<String, SourcePair> sources,
+			List<ExcludedCandidate> ruleExclusions) throws CandidateBuildException {
+		if (!Files.isDirectory(datapacks, LinkOption.NOFOLLOW_LINKS)) return;
+
+		for (var file : walk(datapacks, logicalDirectory -> false).entrySet()) {
+			String logicalPath = LogicalPath.normalize("datapacks/" + file.getKey());
+			for (String groupId : datapackGroups) {
+				GroupRules groupRules = rulesByGroup.get(groupId);
+				PathRuleSet.Decision included = groupRules.synced(logicalPath);
+				if (!included.matched()) continue;
+				PathRuleSet.Decision excluded = groupRules.excluded(logicalPath);
+				if (excluded.matched()) {
+					ruleExclusions.add(
+							new ExcludedCandidate(
+									new CandidateSource(
+											groupId, logicalPath, CandidateSource.SourceKind.SYNCED_ROOT,
+											file.getValue(), included.decisiveRule()),
+									ExcludedCandidate.Reason.EXCLUDED_BY_RULE,
+									"excluded by " + excluded.decisiveRule()));
+					continue;
+				}
+				CandidateSource source = new CandidateSource(
+						groupId, logicalPath, CandidateSource.SourceKind.SYNCED_ROOT, file.getValue(),
+						"world datapack " + sourceLabel + "/" + file.getKey());
+				SourcePair pair = sources.computeIfAbsent(sourceKey(groupId, logicalPath), ignored -> new SourcePair());
+				if (pair.explicit != null) continue;
+				if (pair.synced != null && !pair.synced.sourcePath().equals(source.sourcePath())) {
+					throw new CandidateBuildException(
+							"Datapack path '" + logicalPath + "' comes from both '" + pair.synced.sourcePath()
+									+ "' and '" + source.sourcePath() + "'");
+				}
+				pair.synced = source;
+			}
+		}
+	}
+
+	private static boolean syncsDatapacks(GroupRules rules) {
+		return rules.fromServer().couldMatchBelow("datapacks");
+	}
+
+	static String levelName(Path serverRoot) throws CandidateBuildException {
+		Path properties = serverRoot.resolve("server.properties");
+		if (!Files.isRegularFile(properties, LinkOption.NOFOLLOW_LINKS)) return "world";
+		Properties parsed = new Properties();
+		try (InputStream in = Files.newInputStream(properties)) {
+			parsed.load(in);
+		} catch (IOException e) {
+			throw new CandidateBuildException("Failed to read server.properties for the world datapack folder", e);
+		}
+		String levelName = parsed.getProperty("level-name", "world").trim();
+		if (levelName.isEmpty()) return "world";
+		if (levelName.contains("..") || levelName.contains("/") || levelName.contains("\\")) {
+			throw new CandidateBuildException("level-name is not a single folder name: " + levelName);
+		}
+		return levelName;
 	}
 
 	private static Set<String> minimalScanRoots(Set<String> roots) {

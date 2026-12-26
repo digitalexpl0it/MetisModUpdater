@@ -36,6 +36,7 @@ import pl.skidam.automodpack_core.net.ModpackConnectionMode;
 import pl.skidam.automodpack_core.platforms.ModrinthAPI;
 import pl.skidam.automodpack_core.protocol.CertificatePinMismatchException;
 import pl.skidam.automodpack_core.protocol.CertificateTrustCancelledException;
+import pl.skidam.automodpack_core.protocol.HostJar;
 import pl.skidam.automodpack_core.protocol.PeerHosts;
 import pl.skidam.automodpack_core.protocol.WireJsons;
 import pl.skidam.automodpack_core.screen.FailureCategory;
@@ -108,7 +109,8 @@ public class ConnectC2SPacket {
 			case SHORT_OFFER -> {
 				if (!hasOrigin(attempt)) return respond(JoinOutcome.CONTRACT_MISMATCH);
 				return withAdvertisement(
-						handler, fetchAdvertisementFromOrigin(attempt), ad -> shortOffer(handler, ad),
+						handler, fetchAdvertisementFromOrigin(attempt),
+						ad -> shortOffer(handler, ad, originConnection(attempt)),
 						cause -> declineVersionSync(cause, "version offer"));
 			}
 			case SYNC_VERSION_OR_REFUSE, SYNC_VERSION_OR_JOIN_WITHOUT -> {
@@ -116,7 +118,7 @@ public class ConnectC2SPacket {
 				return withAdvertisement(
 						handler, fetchAdvertisementFromOrigin(attempt),
 						ad -> respond(
-								installIfFound(handler, ad) ? JoinOutcome.UPDATE_REQUIRED
+								installIfFound(handler, ad, originConnection(attempt)) ? JoinOutcome.UPDATE_REQUIRED
 										: JoinOutcome.CONTRACT_MISMATCH),
 						cause -> declineVersionSync(cause, "version sync"));
 			}
@@ -144,19 +146,27 @@ public class ConnectC2SPacket {
 
 		if (action == JoinVersionPolicy.Action.SYNC_VERSION_OR_JOIN) {
 			return withAdvertisement(handler, fetchAdvertisement(handler, connect, attempt), ad -> {
-				if (installIfFound(handler, ad)) return respond(JoinOutcome.UPDATE_REQUIRED);
+				if (installIfFound(handler, ad, syncConnection(handler, connect, attempt))) {
+					return respond(JoinOutcome.UPDATE_REQUIRED);
+				}
 				return continueConnect(handler, connect, attempt, storage, null);
-			}, cause -> continueAfterAdvertisementUnavailable(handler, connect, attempt, storage, cause));
+			}, cause -> continueAfterAdvertisementUnavailable(
+					handler, connect, attempt, storage, cause, required, syncedHere));
 		}
 
-		if (!versionDiffers || connect.route == null || connect.route.mode == null) {
+		boolean hostHashCheck = HostJar.ourVersion(Environment.current().modVersion()) && (required || syncedHere)
+				&& connect.route != null && connect.route.mode != null;
+		if ((!versionDiffers && !hostHashCheck) || connect.route == null || connect.route.mode == null) {
 			return continueConnect(handler, connect, attempt, storage, null);
 		}
 
 		return withAdvertisement(
 				handler, fetchAdvertisement(handler, connect, attempt),
-				ad -> continueConnect(handler, connect, attempt, storage, () -> installIfFound(handler, ad)),
-				cause -> continueAfterAdvertisementUnavailable(handler, connect, attempt, storage, cause));
+				ad -> continueConnect(
+						handler, connect, attempt, storage,
+						() -> installIfFound(handler, ad, syncConnection(handler, connect, attempt))),
+				cause -> continueAfterAdvertisementUnavailable(
+						handler, connect, attempt, storage, cause, required, syncedHere));
 	}
 
 	private static boolean hasOrigin(ModPackets.ConnectionAttempt attempt) {
@@ -235,7 +245,18 @@ public class ConnectC2SPacket {
 			WireJsons.ConnectFields connect,
 			ModPackets.ConnectionAttempt attempt,
 			ClientStorage storage,
-			Throwable cause) {
+			Throwable cause,
+			boolean required,
+			boolean syncedHere) {
+		if (HostJar.ourVersion(Environment.current().modVersion()) && (required || syncedHere)) {
+			LOGGER.warn(
+					"Cannot authenticate the server's AutoModpack advertisement for version sync; refusing an unsynced join",
+					cause);
+			ClientLoginDisconnect.disconnect(
+					handler, VersionedText.literal(
+							"[AutoModpack] This server's AutoModpack jar could not be verified. Ask the server administrator to check its AutoModpack setup."));
+			return respond(JoinOutcome.HOST_ERROR);
+		}
 		LOGGER.warn(
 				"Cannot authenticate the server's AutoModpack advertisement for version sync; continuing the normal join",
 				cause);
@@ -270,7 +291,7 @@ public class ConnectC2SPacket {
 
 		if (connectionAttempt == null) {
 			LOGGER.error(
-					"Server address is null! Something gone very wrong! Please report this issue! https://github.com/Skidamek/AutoModpack/issues");
+					"Server address is null! Something gone very wrong! Please report this issue! https://github.com/digitalexpl0it/MetisModUpdater/issues");
 			return leave(handler);
 		}
 
@@ -365,10 +386,15 @@ public class ConnectC2SPacket {
 		}
 	}
 
+	private static boolean hostUpdateAvailable(WireJsons.AdvertiseFields ad, boolean explicitOptIn) {
+		return SelfUpdater.shouldInstallHostJar(ad, explicitOptIn);
+	}
+
 	private static Optional<ModrinthAPI> findServerBuild(
 			String serverAMVersion,
 			String serverMCVersion,
 			boolean explicitOptIn) {
+		if (HostJar.ourVersion(Environment.current().modVersion())) return Optional.empty();
 		if (!JoinVersionPolicy.versionDiffers(
 				serverAMVersion, serverMCVersion, Environment.current().modVersion(),
 				Environment.current().mcVersion())) {
@@ -383,7 +409,19 @@ public class ConnectC2SPacket {
 	private static void installServerBuild(JoinListener handler, ModrinthAPI build) {
 		ScreenManager.waiting();
 		ClientLoginDisconnect.disconnect(handler);
-		SelfUpdater.InstallOutcome outcome = SelfUpdater.installModVersion(build);
+		finishInstall(SelfUpdater.installModVersion(build));
+	}
+
+	private static void installHostBuild(
+			JoinListener handler,
+			ConnectionJsons.ConnectionInfo connection,
+			WireJsons.AdvertiseFields ad) {
+		ScreenManager.waiting();
+		ClientLoginDisconnect.disconnect(handler);
+		finishInstall(SelfUpdater.installHostJar(connection, ad));
+	}
+
+	private static void finishInstall(SelfUpdater.InstallOutcome outcome) {
 		if (outcome instanceof SelfUpdater.InstallOutcome.Failed failed) {
 			ScreenManager.failure(
 					FailureRequest.of(
@@ -394,29 +432,61 @@ public class ConnectC2SPacket {
 		new ReLauncher(UpdateType.AUTOMODPACK).restart(true);
 	}
 
-	private static boolean installIfFound(JoinListener handler, WireJsons.AdvertiseFields ad) {
+	private static boolean installIfFound(
+			JoinListener handler,
+			WireJsons.AdvertiseFields ad,
+			ConnectionJsons.ConnectionInfo connection) {
+		if (hostUpdateAvailable(ad, false) && connection != null && connection.isComplete()) {
+			installHostBuild(handler, connection, ad);
+			return true;
+		}
 		Optional<ModrinthAPI> build = findServerBuild(ad.version, ad.mcVersion, false);
 		if (build.isEmpty()) return false;
 		installServerBuild(handler, build.get());
 		return true;
 	}
 
-	private static CompletableFuture<FriendlyByteBuf> shortOffer(JoinListener handler, WireJsons.AdvertiseFields ad) {
+	private static ConnectionJsons.ConnectionInfo originConnection(ModPackets.ConnectionAttempt attempt) {
+		if (!hasOrigin(attempt)) return null;
+		ConnectionJsons.ConnectionInfo connection = AdvertiseFetcher.resolveAdvertisedConnection(
+				attempt.origin(), attempt.origin(), attempt.expectedFingerprint(), attempt.expectedSigningFingerprint(),
+				new WireJsons.RouteFields(ModpackConnectionMode.HOLEPUNCH, null, null));
+		if (connection != null) connection.marker = CrossVersionProbe.storedMarker(attempt);
+		return connection;
+	}
+
+	private static ConnectionJsons.ConnectionInfo syncConnection(
+			JoinListener handler,
+			WireJsons.ConnectFields connect,
+			ModPackets.ConnectionAttempt attempt) {
+		ConnectionJsons.ConnectionInfo offered = offerConnection(handler, connect, attempt);
+		return offered != null && offered.isComplete() ? offered : originConnection(attempt);
+	}
+
+	private static CompletableFuture<FriendlyByteBuf> shortOffer(
+			JoinListener handler,
+			WireJsons.AdvertiseFields ad,
+			ConnectionJsons.ConnectionInfo connection) {
+		boolean host = hostUpdateAvailable(ad, true) && connection != null && connection.isComplete();
 		if (!ScreenManager.hasScreen()) {
-			return respond(installIfFound(handler, ad) ? JoinOutcome.UPDATE_REQUIRED : JoinOutcome.CONTRACT_MISMATCH);
+			return respond(
+					installIfFound(handler, ad, connection) ? JoinOutcome.UPDATE_REQUIRED
+							: JoinOutcome.CONTRACT_MISMATCH);
 		}
-		Optional<ModrinthAPI> build = findServerBuild(ad.version, ad.mcVersion, true);
+		Optional<ModrinthAPI> build = host ? Optional.empty() : findServerBuild(ad.version, ad.mcVersion, true);
+		boolean canUpdate = host || build.isPresent();
 		CompletableFuture<FriendlyByteBuf> answered = new CompletableFuture<>();
 		AtomicBoolean claimed = new AtomicBoolean();
 		Runnable update = () -> {
 			if (!claimed.compareAndSet(false, true)) return;
 			ModpackUpdater.executor().execute(() -> {
 				try {
-					if (build.isEmpty()) {
+					if (!canUpdate) {
 						answered.complete(buildResponse(JoinOutcome.CONTRACT_MISMATCH));
 						return;
 					}
-					installServerBuild(handler, build.get());
+					if (host) installHostBuild(handler, connection, ad);
+					else installServerBuild(handler, build.get());
 					answered.complete(buildResponse(JoinOutcome.UPDATE_REQUIRED));
 				} catch (Throwable t) {
 					answered.completeExceptionally(t);
@@ -439,8 +509,8 @@ public class ConnectC2SPacket {
 				ScreenImpl.multiplayer();
 			});
 		};
-		ScreenManager.versionOffer(
-				ad.version, Environment.current().modVersion(), build.isPresent(), update, joinWithout, cancel);
+		ScreenManager
+				.versionOffer(ad.version, Environment.current().modVersion(), canUpdate, update, joinWithout, cancel);
 		return answered;
 	}
 

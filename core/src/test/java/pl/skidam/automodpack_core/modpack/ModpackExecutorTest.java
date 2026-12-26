@@ -26,17 +26,24 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.Test;
 
+import pl.skidam.automodpack_core.TestEnvironment;
 import pl.skidam.automodpack_core.config.ServerConfigJsons;
 import pl.skidam.automodpack_core.config.ServerConfigStore;
+import pl.skidam.automodpack_core.env.EnvironmentType;
+import pl.skidam.automodpack_core.env.ModPlatform;
 import pl.skidam.automodpack_core.host.Hosting;
 import pl.skidam.automodpack_core.host.ModpackCandidateScanner;
 import pl.skidam.automodpack_core.host.ModpackExecutor;
 import pl.skidam.automodpack_core.host.OperationLocks;
 import pl.skidam.automodpack_core.host.TestExecutors;
 import pl.skidam.automodpack_core.identity.Identity;
+import pl.skidam.automodpack_core.loader.LoaderServices;
+import pl.skidam.automodpack_core.loader.VersionRules;
 import pl.skidam.automodpack_core.modpack.candidate.CandidateBuildException;
 import pl.skidam.automodpack_core.modpack.candidate.ExcludedCandidate;
 import pl.skidam.automodpack_core.modpack.candidate.SourceChangedException;
@@ -431,6 +438,109 @@ class ModpackExecutorTest extends ServerGenerationFixtures {
 	}
 
 	@Test
+	void missingRequiredModsRefusePublishAndLeaveOptionalGroupsAsWarnings() throws Exception {
+		try (Runtime runtime = new Runtime(config())) {
+			Path server = tempDir.resolve("server");
+			Path groups = tempDir.resolve("host-modpack");
+			Path generationRoot = tempDir.resolve("host-generations");
+			Files.createDirectories(server);
+			TestEnvironment.swap(
+					EnvironmentType.SERVER, ModPlatform.FABRIC, "fabric", "1.21.1", "0.16.9", "test",
+					TestEnvironment.outerJar());
+			VersionRules previousRules = LoaderServices.versionRulesOrNull();
+			LoaderServices.installVersionRules((modId, version, range) -> true);
+			ServerConfigJsons.GroupDeclaration main = new ServerConfigJsons.GroupDeclaration();
+			main.selection = GroupSelectionMode.REQUIRED;
+			main.autoExcludeServerSideMods = ServerSideModExclusion.DISABLED;
+			ServerConfigJsons.GroupDeclaration extras = new ServerConfigJsons.GroupDeclaration();
+			extras.selection = GroupSelectionMode.OPTIONAL;
+			extras.autoExcludeServerSideMods = ServerSideModExclusion.DISABLED;
+			ServerConfigJsons.ServerConfigFieldsV3 pack = config();
+			pack.modpack.groups = Map.of("main", main, "extras", extras);
+			ServerConfigStore.install(pack);
+			writeFabricMod(groups.resolve("main/mods/broken.jar"), "broken", "missing_lib");
+			writeFabricMod(groups.resolve("extras/mods/optional.jar"), "optional", "other_lib");
+			ModpackExecutor executor = TestExecutors.at(server, groups, generationRoot);
+			try {
+				ModpackExecutor.PreviewReady previewed = assertInstanceOf(
+						ModpackExecutor.PreviewReady.class, executor.preview());
+				assertTrue(
+						previewed.state()
+								.boot()
+								.problems()
+								.stream()
+								.anyMatch(
+										problem -> problem.lines()
+												.stream()
+												.anyMatch(line -> line.contains("missing_lib"))
+												|| problem.headline().contains("missing_lib")),
+						previewed.state().boot().problems().toString());
+				assertTrue(
+						previewed.state()
+								.boot()
+								.requiredByDefault()
+								.stream()
+								.anyMatch(
+										problem -> problem.headline().contains("missing_lib") || problem.lines()
+												.stream()
+												.anyMatch(line -> line.contains("missing_lib"))),
+						previewed.state().boot().requiredByDefault().toString());
+				ModpackExecutor.Rejected refused = assertInstanceOf(ModpackExecutor.Rejected.class, executor.publish());
+				assertTrue(
+						refused.detail().contains("Cannot publish: a default player would be missing a required mod"));
+				assertTrue(refused.detail().contains("missing_lib"), refused.detail());
+				assertTrue(executor.currentDocument().isEmpty());
+
+				Files.delete(groups.resolve("main/mods/broken.jar"));
+				writeFabricMod(groups.resolve("main/mods/present.jar"), "present", "minecraft");
+				assertInstanceOf(ModpackExecutor.Published.class, executor.publish());
+				assertTrue(executor.currentDocument().isPresent());
+			} finally {
+				LoaderServices.installVersionRules(previousRules);
+				executor.stop();
+			}
+		}
+	}
+
+	@Test
+	void revertOfAMissingRequiredModIsRefused() throws Exception {
+		try (Runtime runtime = new Runtime(config())) {
+			Path server = tempDir.resolve("server");
+			Path groups = tempDir.resolve("host-modpack");
+			Path generationRoot = tempDir.resolve("host-generations");
+			Files.createDirectories(server);
+			TestEnvironment.swap(
+					EnvironmentType.SERVER, ModPlatform.FABRIC, "fabric", "1.21.1", "0.16.9", "test",
+					TestEnvironment.outerJar());
+			VersionRules previousRules = LoaderServices.versionRulesOrNull();
+			ServerConfigJsons.GroupDeclaration main = new ServerConfigJsons.GroupDeclaration();
+			main.selection = GroupSelectionMode.REQUIRED;
+			main.autoExcludeServerSideMods = ServerSideModExclusion.DISABLED;
+			ServerConfigJsons.ServerConfigFieldsV3 pack = config();
+			pack.modpack.groups = Map.of("main", main);
+			ServerConfigStore.install(pack);
+			writeFabricMod(groups.resolve("main/mods/broken.jar"), "broken", "missing_lib");
+			ModpackExecutor executor = TestExecutors.at(server, groups, generationRoot);
+			try {
+				assertInstanceOf(ModpackExecutor.Published.class, executor.publish());
+				Files.delete(groups.resolve("main/mods/broken.jar"));
+				writeFabricMod(groups.resolve("main/mods/present.jar"), "present", "minecraft");
+				assertInstanceOf(ModpackExecutor.Published.class, executor.publish());
+				LoaderServices.installVersionRules((modId, version, range) -> true);
+				ModpackExecutor.Rejected refused = assertInstanceOf(
+						ModpackExecutor.Rejected.class, executor.revert(1, null));
+				assertTrue(
+						refused.detail().contains("Cannot revert: a default player would be missing a required mod"));
+				assertTrue(refused.detail().contains("missing_lib"), refused.detail());
+				assertEquals(2, executor.technicalHistory(10).size());
+			} finally {
+				LoaderServices.installVersionRules(previousRules);
+				executor.stop();
+			}
+		}
+	}
+
+	@Test
 	void aServerWithNothingToPublishBootsIntoAnAbsence() throws Exception {
 		try (Runtime runtime = new Runtime(config())) {
 			Path server = tempDir.resolve("server");
@@ -515,6 +625,17 @@ class ModpackExecutorTest extends ServerGenerationFixtures {
 				new ModpackJsons.CompleteModpackContentFields.GroupFileFields("1", false, sha1("s"), null));
 		exclusiveFields.groups = Map.of("shader-a", shaderA);
 		assertNull(ModpackExecutor.absenceOf(GroupManifestValidator.validate(exclusiveFields)));
+	}
+
+	private static void writeFabricMod(Path path, String id, String needs) throws IOException {
+		Files.createDirectories(path.getParent());
+		try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(path))) {
+			zip.putNextEntry(new ZipEntry("fabric.mod.json"));
+			String metadata = "{\"id\": \"" + id + "\", \"version\": \"1.0.0\", \"depends\": {\"" + needs
+					+ "\": \"*\"}}";
+			zip.write(metadata.getBytes(StandardCharsets.UTF_8));
+			zip.closeEntry();
+		}
 	}
 
 	private static void writeFabricModJar(Path path) throws IOException {

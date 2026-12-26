@@ -70,7 +70,7 @@ public record JarFacts(
 	}
 
 	/** Facts from one mount without a content hash, for callers that only need identity or classification. */
-	static JarFacts inspect(Path file) {
+	public static JarFacts inspect(Path file) {
 		return FileInspection.inspectWithoutHash(file);
 	}
 

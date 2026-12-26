@@ -1,8 +1,11 @@
 package pl.skidam.automodpack_core.screen;
 
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
+
+import pl.skidam.automodpack_core.modpack.generation.SelectedModpackTarget;
 
 public interface ScreenService {
 
@@ -21,6 +24,20 @@ public interface ScreenService {
 	default void completeWithoutRestart() {}
 
 	default void welcome(ReviewPayload payload) {}
+
+	/**
+	 * Group selection for a first install or a later update that still needs a player choice. The default continues
+	 * immediately so core tests stay headless.
+	 */
+	default boolean chooseGroups(
+			SelectedModpackTarget target,
+			String origin,
+			Set<String> newGroups,
+			ReviewConsent actions,
+			Runnable onChosen,
+			Runnable onCancel) {
+		return false;
+	}
 
 	default boolean preview(PreviewPayload payload) {
 		return false;

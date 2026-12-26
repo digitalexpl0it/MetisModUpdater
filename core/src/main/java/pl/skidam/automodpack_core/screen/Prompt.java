@@ -67,7 +67,17 @@ public record Prompt(
 
 	/** What the adapter is showing; a rich screen may specialise on this without reading the prompt text. */
 	public enum Kind {
-		OFFER, ORIGIN_CHANGE, DETACHED_JOIN, FAILURE, PIN_MISMATCH, VALIDATION, SKIP, CROSS_VERSION, RESTART, TEXT
+		OFFER,
+		ORIGIN_CHANGE,
+		DETACHED_JOIN,
+		FAILURE,
+		PIN_MISMATCH,
+		VALIDATION,
+		SKIP,
+		WELCOME,
+		CROSS_VERSION,
+		RESTART,
+		TEXT
 	}
 
 	/** The adapter maps a tone to a colour; core never depends on the game palette. */

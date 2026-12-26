@@ -136,9 +136,9 @@ def _has_button(gui: dict, key: str) -> bool:
 
 
 def accept_certificate_and_confirm(case: TestCase, bridge: BridgeClient, *, check_layout: bool = True, timeout: float = 60.0, fingerprint: str | None = None, allow_new_origin: bool = False) -> None:
-    """Walk through FingerprintVerificationScreen, UpdatePreviewScreen, and PackConfirmScreen, up to a world or a restart prompt.
+    """Walk through Welcome, group selection, download, and any leftover confirm screens, up to a world or a restart prompt.
 
-    ``fingerprint`` defaults to the case server's; ``allow_new_origin`` also allows an installed pack served from a new address.
+    ``fingerprint`` is unused: first join Accept pins the server. ``allow_new_origin`` also allows an installed pack served from a new address.
     """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -151,14 +151,27 @@ def accept_certificate_and_confirm(case: TestCase, bridge: BridgeClient, *, chec
             allow_new_origin = False  # One answer: the prompt can still be listed for a frame after the click.
             bridge.wait_until(lambda g: not _has_button(g, "automodpack.originChange.allow"), timeout=20.0, desc="leave the new-address prompt")
             continue
-        if name == "FingerprintVerificationScreen":
+        if name in ("WelcomeScreen", "FingerprintVerificationScreen"):
             if check_layout:
                 bridge.assert_layout_clean()
-            if fingerprint is None:
+            if _has_button(bridge.gui(), "automodpack.welcome.accept"):
+                bridge.click(Selector(role="button", key="automodpack.welcome.accept", enabled=True), timeout=10.0)
+            elif fingerprint is None:
                 fingerprint = wait_for_tls_fingerprint(case, timeout=30.0)
-            bridge.type_text(Selector(role="textfield"), fingerprint, timeout=10.0)
-            bridge.click(Selector(role="button", key="automodpack.validation.verify", enabled=True), timeout=10.0)
-            bridge.wait_until(lambda s: s.get("screenName") != "FingerprintVerificationScreen", timeout=20.0, use_gui=False, desc="leave FingerprintVerificationScreen")
+                bridge.type_text(Selector(role="textfield"), fingerprint, timeout=10.0)
+                bridge.click(Selector(role="button", key="automodpack.validation.verify", enabled=True), timeout=10.0)
+            bridge.wait_until(lambda s: s.get("screenName") not in ("WelcomeScreen", "FingerprintVerificationScreen"), timeout=20.0, use_gui=False, desc="leave the welcome screen")
+            continue
+        if name == "GroupSelectionScreen":
+            if check_layout:
+                bridge.assert_layout_clean()
+            g = bridge.gui()
+            if any("automodpack.selection.preview" in ({b.get("key")} | set(b.get("keys") or ())) and b.get("enabled") for b in (g.get("buttons") or ())):
+                bridge.click(Selector(role="button", key="automodpack.selection.preview", enabled=True), timeout=10.0)
+            time.sleep(0.1)
+            continue
+        if name in ("DownloadScreen", "ManualDownloadScreen", "PrepareScreen", "WaitingScreen"):
+            time.sleep(0.1)
             continue
         if name == "UpdatePreviewScreen":
             if check_layout:
@@ -184,7 +197,7 @@ def accept_certificate_and_confirm(case: TestCase, bridge: BridgeClient, *, chec
                     bridge.click(Selector(role="button", text=label, enabled=True), timeout=20.0)
                     return
         time.sleep(0.05)
-    raise TimeoutError(f"Did not complete cert/confirm screens within {timeout}s; last screen={bridge.state().get('screenName')!r}")
+    raise TimeoutError(f"Did not complete welcome/install screens within {timeout}s; last screen={bridge.state().get('screenName')!r}")
 
 
 def wait_for_client_file(client, rel_path: str, *, expected_text: str | None = None, timeout: float = 120.0) -> None:

@@ -101,11 +101,11 @@ class HeadSigningClientTest {
 		serve(peer, pack, null);
 		Secrets.Secret secret = secret(peer);
 		ClientStorage storage = storage();
-		RecordingScreens screens = RecordingScreens.answering(Prompts.VERIFY);
+		RecordingScreens screens = RecordingScreens.answering(Prompts.ACCEPT);
 
 		var first = fetch(storage, peer.connectionInfo(), secret, true);
 		assertTrue(first.successful(), () -> "first contact failed: " + first.failure());
-		assertShown(screens.prompts.get(0), peer.fingerprint());
+		assertEquals(Prompt.Kind.WELCOME, screens.prompts.get(0).kind());
 		assertEquals(peer.fingerprint(), OriginTrustStore.get(storage, ORIGIN).fingerprint);
 		assertNull(OriginTrustStore.signer(storage, ORIGIN), "an rc.8 host has no Server fingerprint to pin");
 
@@ -137,7 +137,7 @@ class HeadSigningClientTest {
 				} catch (IOException e) {
 					return CompletableFuture.failedFuture(e);
 				}
-				return CompletableFuture.completedFuture(Prompts.VERIFY);
+				return CompletableFuture.completedFuture(Prompts.ACCEPT);
 			}
 
 			@Override
@@ -307,7 +307,7 @@ class HeadSigningClientTest {
 		byte[] genuine = advertisement("1.21.1");
 		peer = new TlsPeer();
 		serveAdvertisement(peer, genuine, AdvertiseSignature.sign(signer, genuine));
-		RecordingScreens screens = RecordingScreens.answering(Prompts.VERIFY);
+		RecordingScreens screens = RecordingScreens.answering(Prompts.ACCEPT);
 		ConnectionJsons.ConnectionInfo info = unpinned(peer, signer.fingerprint());
 
 		assertEquals("1.21.1", advertised(info).mcVersion);
@@ -848,14 +848,11 @@ class HeadSigningClientTest {
 		Pack pack = pack("verify", "one");
 		serve(peer, pack, signed(signer, pack, peer.fingerprint()));
 		ClientStorage signedStorage = storage("signed");
-		RecordingScreens screens = RecordingScreens.answering(Prompts.VERIFY);
+		RecordingScreens screens = RecordingScreens.answering(Prompts.ACCEPT);
 		var signedResult = fetch(signedStorage, peer.connectionInfo(), secret(peer), true);
 		assertTrue(signedResult.successful(), () -> "verify fetch failed: " + signedResult.failure());
 		Prompt shown = screens.prompts.get(0);
-		assertShown(shown, signer.fingerprint());
-		assertTrue(acceptsPaste(shown, signer.fingerprint()));
-		assertTrue(acceptsPaste(shown, peer.fingerprint()));
-		assertFalse(acceptsPaste(shown, foreignSigner.fingerprint()));
+		assertEquals(Prompt.Kind.WELCOME, shown.kind());
 		assertEquals(peer.fingerprint(), OriginTrustStore.get(signedStorage, ORIGIN).fingerprint);
 		ConnectionJsons.SignerTrustEntry signerPin = OriginTrustStore.signer(signedStorage, ORIGIN);
 		assertEquals(signer.fingerprint(), signerPin.fingerprint);
@@ -867,8 +864,7 @@ class HeadSigningClientTest {
 		screens.prompts.clear();
 		var rc8Result = fetch(rc8Storage, peer.connectionInfo(), secret(peer), true);
 		assertTrue(rc8Result.successful(), () -> "rc.8 verify fetch failed: " + rc8Result.failure());
-		assertShown(screens.prompts.get(0), peer.fingerprint());
-		assertFalse(acceptsPaste(screens.prompts.get(0), signer.fingerprint()));
+		assertEquals(Prompt.Kind.WELCOME, screens.prompts.get(0).kind());
 		assertEquals(peer.fingerprint(), OriginTrustStore.get(rc8Storage, ORIGIN).fingerprint);
 		assertNull(OriginTrustStore.signer(rc8Storage, ORIGIN));
 
@@ -878,8 +874,7 @@ class HeadSigningClientTest {
 		screens.prompts.clear();
 		var relayResult = fetch(relayStorage, peer.connectionInfo(), secret(peer), true);
 		assertTrue(relayResult.successful(), () -> "relay verify fetch failed: " + relayResult.failure());
-		assertShown(screens.prompts.get(0), peer.fingerprint());
-		assertFalse(acceptsPaste(screens.prompts.get(0), signer.fingerprint()));
+		assertEquals(Prompt.Kind.WELCOME, screens.prompts.get(0).kind());
 		// The Verify step saved no signer; the later pin is the content ratchet over the lane the player bound.
 		assertEquals(ConnectionJsons.Reason.RATCHET.name(), OriginTrustStore.signer(relayStorage, ORIGIN).reason);
 	}

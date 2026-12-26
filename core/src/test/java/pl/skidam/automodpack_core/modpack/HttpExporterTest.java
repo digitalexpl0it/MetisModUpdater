@@ -68,7 +68,10 @@ class HttpExporterTest extends ServerGenerationFixtures {
 				GenerationStore store = new GenerationStore(
 						generationRoot, DataRootResolver.resolve(server).layout().objectsDirectory());
 				var hosting = store.hosting().asMap();
-				assertEquals(hosting.size() + 1, exported.exportedCount(), "every hosted file plus head.sig");
+				int hostJar = Files.exists(exportRoot.resolve(ContractRoutes.AUTOMODPACK_JAR_KEY)) ? 1 : 0;
+				assertEquals(
+						hosting.size() + 1 + hostJar, exported.exportedCount(),
+						"every hosted file plus head.sig, and the running AutoModpack jar when one is installed");
 				assertEquals(0, exported.omittedCount());
 				assertEquals(hosting.size() - 2, exported.unresolvableCount());
 				for (Map.Entry<String, Path> entry : hosting.entrySet()) {
@@ -170,7 +173,8 @@ class HttpExporterTest extends ServerGenerationFixtures {
 				Path mirror = tempDir.resolve("mirror");
 				HttpExporter.Result.Exported exported = assertInstanceOf(
 						HttpExporter.Result.Exported.class, executor.exportHttp(mirror, false));
-				assertEquals(5, exported.exportedCount());
+				int hostJar = Files.exists(mirror.resolve(ContractRoutes.AUTOMODPACK_JAR_KEY)) ? 1 : 0;
+				assertEquals(5 + hostJar, exported.exportedCount());
 				assertEquals(1, exported.omittedCount());
 				assertEquals(2, exported.unresolvableCount());
 				assertTrue(Files.notExists(mirror.resolve("objects").resolve(platformSha)));
@@ -178,7 +182,7 @@ class HttpExporterTest extends ServerGenerationFixtures {
 						Files.readAllBytes(objects.get(hostOnlySha)),
 						Files.readAllBytes(mirror.resolve("objects").resolve(hostOnlySha)));
 				assertEquals(
-						"Exported 5 files to " + mirror
+						"Exported " + (5 + hostJar) + " files to " + mirror
 								+ " (1 objects omitted: served by Modrinth/CurseForge; 2 unresolvable \u2192 included)",
 						exported.receipt(mirror.toString()));
 				assertEquals(exported, executor.exportHttp(mirror, false));
@@ -186,19 +190,19 @@ class HttpExporterTest extends ServerGenerationFixtures {
 				HttpExporter.Result.Exported mismatched = assertInstanceOf(
 						HttpExporter.Result.Exported.class,
 						executor.exportHttp(tempDir.resolve("mirror-mismatch"), false));
-				assertEquals(6, mismatched.exportedCount());
+				assertEquals(6 + hostJar, mismatched.exportedCount());
 				assertEquals(0, mismatched.omittedCount());
 				assertEquals(3, mismatched.unresolvableCount());
 				platformServed.clear();
 				HttpExporter.Result.Exported unresolvable = assertInstanceOf(
 						HttpExporter.Result.Exported.class,
 						executor.exportHttp(tempDir.resolve("mirror-unresolvable"), false));
-				assertEquals(6, unresolvable.exportedCount());
+				assertEquals(6 + hostJar, unresolvable.exportedCount());
 				platformServed.put(platformSha, Files.size(objects.get(platformSha)));
 				HttpExporter.Result.Exported flagAll = assertInstanceOf(
 						HttpExporter.Result.Exported.class,
 						executor.exportHttp(tempDir.resolve("mirror-flag-all"), true));
-				assertEquals(6, flagAll.exportedCount());
+				assertEquals(6 + hostJar, flagAll.exportedCount());
 				assertEquals(0, flagAll.omittedCount());
 				assertEquals(0, flagAll.unresolvableCount());
 				fixture.exportHttpIncludeAll = true;

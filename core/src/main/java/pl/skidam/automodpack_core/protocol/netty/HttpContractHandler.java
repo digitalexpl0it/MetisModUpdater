@@ -318,6 +318,10 @@ public class HttpContractHandler extends ChannelInboundHandlerAdapter {
 		// Signed and unauthenticated like the advertisement, so a client can check identity before it sends a secret.
 		if (ContractRoutes.HEAD_SIGNATURE_KEY.equals(key)) return serveDocument(ctx, head, key, span);
 
+		// The running AutoModpack jar is unauthenticated like the advertisement: version sync happens at login,
+		// before a download secret exists, and the signed advertisement names the hash the client will check.
+		if (ContractRoutes.AUTOMODPACK_JAR_KEY.equals(key)) return serveRequest(ctx, head, key, span);
+
 		if (advertiseOnly) return finishBodyless(ctx, span, STATUS_404, 0, null, null, head.keepAlive());
 
 		SocketAddress address = addressOf(ctx.channel());

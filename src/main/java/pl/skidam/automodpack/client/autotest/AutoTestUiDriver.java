@@ -66,6 +66,7 @@ final class AutoTestUiDriver {
 		if (screen instanceof GenericMessageScreen) return "GenericMessageScreen";
 		/*?}*/
 		if (screen instanceof MessageScreen message) {
+			if (message.promptKind() == Prompt.Kind.WELCOME) return "WelcomeScreen";
 			if (message.promptKind() == Prompt.Kind.VALIDATION) return "FingerprintVerificationScreen";
 			if (message.promptKind() == Prompt.Kind.RESTART) return "Restart";
 			return "MessageScreen";

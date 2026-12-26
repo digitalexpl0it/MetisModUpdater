@@ -31,16 +31,20 @@ def pinned_direct_connect(case: TestCase) -> None:
 
     with case.step("connect with #amp1= pin and verify it skips FingerprintVerificationScreen"):
         bridge.connect(f"{case.server.host}:{case.server.game_port}#amp1={fp}")
-        bridge.wait_screen("PackConfirmScreen", timeout=60.0)
         accept_certificate_and_confirm(case, bridge, check_layout=True)
         wait_for_client_file(client, marker_rel, expected_text=marker_val, timeout=120.0)
 
-    with case.step("relaunch and verify plain address still requires manual fingerprint verification"):
+    with case.step("relaunch and verify plain address still asks to accept when no pin was saved"):
         client.stop(force=False)
         client.start(fast_timers=case.fast_timers)
         bridge = client.wait_ready(timeout=float(case.settings["timeouts"]["clientStartSeconds"]))
         bridge.connect(f"{case.server.host}:{case.server.game_port}")
-        bridge.wait_screen("FingerprintVerificationScreen", timeout=60.0)
+        bridge.wait_until(
+            lambda s: s.get("inWorld") or s.get("screenName") in ("WelcomeScreen", "Restart", "DownloadScreen"),
+            timeout=60.0,
+            use_gui=False,
+            desc="plain reconnect after a pinned join",
+        )
         accept_certificate_and_confirm(case, bridge, check_layout=True)
         bridge.wait_in_world(timeout=60.0)
         client.stop(force=False)
@@ -132,7 +136,7 @@ def restart_deletion(case: TestCase) -> None:
 
 @scenario(
     "unverified-countdown",
-    description="Verify the real 10-second unverified-pack safety countdown locks and then unlocks the ack checkbox",
+    description="First join shows Welcome with Accept, and Accept starts the pack download",
     groups=("release",),
 )
 def unverified_countdown(case: TestCase) -> None:
@@ -150,33 +154,21 @@ def unverified_countdown(case: TestCase) -> None:
         bridge = client.wait_ready(timeout=float(case.settings["timeouts"]["clientStartSeconds"]))
 
     with case.step("verify install button starts locked and unlocks after countdown"):
-        bridge.connect(f"{case.server.host}:{case.server.game_port}#amp1={fp}")
-        bridge.wait_screen("PackConfirmScreen", timeout=60.0)
+        bridge.connect(f"{case.server.host}:{case.server.game_port}")
+        bridge.wait_screen("WelcomeScreen", timeout=60.0)
         bridge.assert_layout_clean()
         if case.provider.capabilities.rendered_ui:
             time.sleep(0.25)
-            bridge.screenshot("pack_confirm_unverified")
-        t0 = time.monotonic()
+            bridge.screenshot("welcome")
         g = bridge.gui()
-        install_btns = [
+        accept_btns = [
             b for b in (g.get("buttons") or ())
-            if "automodpack.firstConnect.download" in ({b.get("key")} | set(b.get("keys") or ()))
-            or str(b.get("text", "")).lower().startswith("install")
+            if "automodpack.welcome.accept" in ({b.get("key")} | set(b.get("keys") or ()))
+            or str(b.get("text", "")).lower() == "accept"
         ]
-        assert install_btns, f"Expected Install button on PackConfirmScreen; buttons={g.get('buttons')}"
-        assert install_btns[0].get("enabled") is False, "Install button must start locked while countdown runs"
-        bridge.wait_until(
-            lambda s: any(
-                ("automodpack.firstConnect.download" in ({b.get("key")} | set(b.get("keys") or ()))
-                 or str(b.get("text", "")).lower().startswith("install"))
-                and b.get("enabled")
-                for b in (s.get("buttons") or ())
-            ),
-            timeout=20.0,
-            desc="install button unlock after countdown",
-        )
-        elapsed = time.monotonic() - t0
-        assert elapsed >= 7.0, f"Countdown unlocked too quickly ({elapsed:.1f}s)"
+        assert accept_btns, f"Expected Accept button on WelcomeScreen; buttons={g.get('buttons')}"
+        assert accept_btns[0].get("enabled") is True, "Accept must be available immediately"
+        bridge.click(Selector(role="button", key="automodpack.welcome.accept", enabled=True), timeout=10.0)
         client.stop(force=False)
 
 
@@ -258,9 +250,8 @@ def future_contract_server(case: TestCase) -> None:
         bridge.connect(f"{case.server.host}:{case.server.game_port}")
         if not first_contact:
             return
-        bridge.wait_screen("FingerprintVerificationScreen", timeout=60.0)
-        bridge.type_text(Selector(role="textfield"), wait_for_tls_fingerprint(case), timeout=10.0)
-        bridge.click(Selector(role="button", key="automodpack.validation.verify", enabled=True), timeout=10.0)
+        bridge.wait_screen("WelcomeScreen", timeout=60.0)
+        bridge.click(Selector(role="button", key="automodpack.welcome.accept", enabled=True), timeout=10.0)
 
     def open_offer(*, first_contact: bool = False) -> object:
         connect(first_contact=first_contact)

@@ -58,6 +58,7 @@ import pl.skidam.automodpack_core.modpack.generation.ModpackContentTools;
 import pl.skidam.automodpack_core.net.ModpackConnectionMode;
 import pl.skidam.automodpack_core.protocol.ContractRoutes;
 import pl.skidam.automodpack_core.protocol.HostAdvertisement;
+import pl.skidam.automodpack_core.protocol.HostJar;
 import pl.skidam.automodpack_core.protocol.NetUtils;
 import pl.skidam.automodpack_core.protocol.NetworkTimings;
 import pl.skidam.automodpack_core.protocol.WireJsons;
@@ -77,6 +78,8 @@ public class NettyServer {
 	private volatile GenerationHosting hosting = new GenerationHosting(Map.of());
 	private volatile CachedDocuments documents = CachedDocuments.EMPTY;
 	private volatile Advertisement advertisement;
+	private volatile GenerationHosting.HostedObject hostJar;
+	private volatile String hostJarSha1;
 	private MultithreadEventLoopGroup eventLoopGroup;
 	private ExecutorService diskReads;
 	private ChannelFuture serverChannel;
@@ -173,29 +176,61 @@ public class NettyServer {
 		CachedDocuments cached = CachedDocuments.load(hosting, previous)
 				.signed(signingKeys, certificateFingerprint, previous);
 		Advertisement advertisement = Advertisement.of(HostAdvertisement.build(hosting), signingKeys);
+		GenerationHosting.HostedObject jar = hostedJar();
 		this.hosting = hosting;
 		this.documents = cached;
 		this.advertisement = advertisement;
+		this.hostJar = jar;
+		this.hostJarSha1 = HostJar.current().map(HostJar.Snapshot::sha1).orElse(null);
 	}
 
 	/** Serves the advertisement of a host with no pack; it is signed like any other, so this loads or creates the key. */
 	public synchronized void clearAdvertisement() {
 		this.advertisement = Advertisement.of(HostAdvertisement.build(null), signingKeys);
+		this.hostJar = hostedJar();
+		this.hostJarSha1 = HostJar.current().map(HostJar.Snapshot::sha1).orElse(null);
+	}
+
+	private static GenerationHosting.HostedObject hostedJar() {
+		return HostJar.current().map(jar -> new GenerationHosting.HostedObject(jar.file(), jar.size())).orElse(null);
+	}
+
+	/** Rebuilds the hosted jar and its advertisement when the running file's identity changed since the last snapshot. */
+	private synchronized void refreshHostJarIfChanged() {
+		if (advertisement == null) return;
+		Optional<HostJar.Snapshot> snapshot = HostJar.current();
+		GenerationHosting.HostedObject current = snapshot
+				.map(jar -> new GenerationHosting.HostedObject(jar.file(), jar.size()))
+				.orElse(null);
+		String sha1 = snapshot.map(HostJar.Snapshot::sha1).orElse(null);
+		if (sameHostedJar(hostJar, current) && Objects.equals(hostJarSha1, sha1)) return;
+		this.hostJar = current;
+		this.hostJarSha1 = sha1;
+		this.advertisement = Advertisement
+				.of(HostAdvertisement.build(hosting.catalogue() == null ? null : hosting), signingKeys);
+	}
+
+	private static boolean sameHostedJar(GenerationHosting.HostedObject previous, GenerationHosting.HostedObject next) {
+		if (previous == null || next == null) return previous == next;
+		return previous.file().equals(next.file()) && previous.size() == next.size();
 	}
 
 	public byte[] advertisePayload() {
+		refreshHostJarIfChanged();
 		Advertisement current = advertisement;
 		return current == null ? null : current.bytes();
 	}
 
 	/** The signature over exactly {@link #advertisePayload()}'s bytes, from the same snapshot; null when nothing is advertised. */
 	public byte[] advertiseSignaturePayload() {
+		refreshHostJarIfChanged();
 		Advertisement current = advertisement;
 		return current == null ? null : current.signature();
 	}
 
 	// Shared: callers must not mutate it.
 	public WireJsons.AdvertiseFields advertisement() {
+		refreshHostJarIfChanged();
 		Advertisement current = advertisement;
 		return current == null ? null : current.fields();
 	}
@@ -300,6 +335,11 @@ public class NettyServer {
 			return hosting.hosted(requestKey);
 		}
 		if (HashUtils.isSha1(requestKey)) return hosting.hosted(HashUtils.normalizeSha1(requestKey));
+		if (ContractRoutes.AUTOMODPACK_JAR_KEY.equals(requestKey)) {
+			refreshHostJarIfChanged();
+			GenerationHosting.HostedObject jar = hostJar;
+			return jar == null ? Optional.empty() : Optional.of(jar);
+		}
 		return Optional.empty();
 	}
 

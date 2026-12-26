@@ -198,8 +198,8 @@ class LaunchSyncTest {
 	static Stream<Arguments> launchInputs() {
 		return Stream.of(
 				Arguments.of(
-						"first install waits for the welcome review", false, false, false, Target.SAME, Mutation.NONE,
-						ApplyPolicy.LaunchAction.WAIT_FOR_REVIEW, null, false),
+						"first install applies without a welcome review", false, false, false, Target.SAME,
+						Mutation.NONE, ApplyPolicy.LaunchAction.APPLY, UpdateType.FULL, true),
 				Arguments.of(
 						"trusted bootstrap applies a first install", false, true, false, Target.SAME, Mutation.NONE,
 						ApplyPolicy.LaunchAction.APPLY, UpdateType.FULL, true),
@@ -410,13 +410,11 @@ class LaunchSyncTest {
 		SessionNotices.reset();
 
 		try (ModpackUpdater updater = open(world, next, false)) {
-			assertEquals(PackSession.SilentOutcome.CONTINUE, updater.processSilentUpdate());
+			assertEquals(PackSession.SilentOutcome.NEEDS_REVIEW, updater.processSilentUpdate());
 		}
 
-		assertEquals(Set.of("extras"), LaunchApplyState.newGroups(world.storage(), PACK));
-		List<SessionNotices.Notice> notices = SessionNotices.take();
-		assertEquals(1, notices.size());
-		assertEquals(List.of(PACK, "Extras"), notices.get(0).args());
+		assertEquals(
+				Set.of(), LaunchApplyState.newGroups(world.storage(), PACK), "group selection still owns the news");
 	}
 
 	@Test
@@ -492,8 +490,6 @@ class LaunchSyncTest {
 		SelectedModpackTarget target = browserOnlyTarget(world, null);
 		ModpackUpdater updater = open(world, target, false);
 		CompletableFuture<JoinOutcome> join = updater.processJoinUpdate(() -> {});
-		await(() -> screens.last == RecordingScreens.Kind.WELCOME);
-		updater.startConfirmedUpdate();
 		await(() -> screens.manualDownload != null);
 		ManualDownloadView view = screens.manualDownload;
 		assertEquals(1, view.totalCount());
@@ -1447,12 +1443,7 @@ class LaunchSyncTest {
 		Harness harness = harness(false);
 
 		harness.updater().beginFirstInstallReview();
-
-		assertTrue(harness.actions().reviewActive().getAsBoolean());
-		assertFalse(harness.actions().reviewClosed().getAsBoolean());
 		assertEquals(InstallKind.FIRST_INSTALL, harness.updater().installKind());
-
-		harness.actions().startConfirmedUpdate().run();
 
 		awaitTrue(() -> harness.actions().reviewClosed().getAsBoolean());
 		assertFalse(harness.actions().reviewActive().getAsBoolean());
@@ -1465,7 +1456,6 @@ class LaunchSyncTest {
 		Harness harness = harness(false, true);
 
 		harness.updater().beginFirstInstallReview();
-		harness.actions().startConfirmedUpdate().run();
 
 		// The failure screen shows before applyApproved's finally closes the review, so wait for both.
 		awaitTrue(
@@ -1525,7 +1515,6 @@ class LaunchSyncTest {
 				storage, loader, target, ModpackUpdater.Source.live(connection(), transport));
 
 		updater.beginFirstInstallReview();
-		updater.startConfirmedUpdate();
 		assertTrue(
 				loader.planning.await(30, TimeUnit.SECONDS),
 				"the approved review blocks inside planning before start()");
@@ -1576,48 +1565,16 @@ class LaunchSyncTest {
 		assertTrue(harness.updater().existingMods().archived().isEmpty());
 
 		harness.updater().beginFirstInstallReview();
-		assertTrue(harness.updater().existingMods().archived().isEmpty());
 		assertTrue(harness.updater().existingMods().keepExisting());
-		harness.actions().setFirstInstallLocalModCleanup().accept(true);
-		assertEquals(1, harness.updater().existingMods().archived().size());
-		assertFalse(harness.updater().existingMods().keepExisting());
-
-		harness.actions().setFirstInstallLocalModCleanup().accept(false);
-		assertTrue(harness.updater().existingMods().archived().isEmpty());
-		assertTrue(harness.updater().existingMods().keepExisting());
-
-		harness.actions().cancelConfirmation().run();
-		harness.actions().setFirstInstallLocalModCleanup().accept(true);
 		assertTrue(harness.updater().existingMods().archived().isEmpty());
 	}
 
 	@Test
-	void firstInstallKeepExistingAndLaunchConsentSurviveReselectAndCancel() throws Exception {
+	void firstInstallKeepsExistingModsAndTrustsThePack() throws Exception {
 		Harness harness = harness(true);
 		harness.updater().beginFirstInstallReview();
-		assertTrue(screens.lastWelcome.keepExistingMods());
-		assertFalse(screens.lastWelcome.launchWritesUnverified());
-
-		harness.actions().setFirstInstallLocalModCleanup().accept(true);
-		harness.actions().setLaunchWritesUnverified().accept(true);
-		harness.actions().reselectAndPreview().accept(SelectionIntent.ofEnabled(Set.of("main")));
-
-		assertEquals(RecordingScreens.Kind.WELCOME, screens.last);
-		assertFalse(screens.lastWelcome.keepExistingMods());
-		assertTrue(screens.lastWelcome.launchWritesUnverified());
-		assertFalse(harness.updater().existingMods().keepExisting());
-		assertEquals(1, harness.updater().existingMods().archived().size());
-
-		harness.actions().cancelConfirmation().run();
-
-		assertTrue(harness.actions().reviewClosed().getAsBoolean());
-		assertEquals(RecordingScreens.Kind.RESTORE, screens.last);
-		assertFalse(harness.updater().existingMods().keepExisting());
-		assertEquals(1, harness.updater().existingMods().archived().size());
+		assertTrue(harness.updater().existingMods().keepExisting());
 		assertEquals(Boolean.TRUE, harness.updater().stagedLaunchConsent());
-		assertFalse(
-				LaunchApplyState.allowsUnverifiedLaunchWrites(harness.storage(), harness.modpackId()),
-				"a cancelled review never writes its staged consent");
 	}
 
 	@Test

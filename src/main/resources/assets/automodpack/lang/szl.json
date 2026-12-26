@@ -794,5 +794,11 @@
   "automodpack.manualDownload.pending": "Kliknij, coby ôtworzić na CurseForge",
   "automodpack.manualDownload.done": "Pobrane",
   "automodpack.manualDownload.openAll": "Ôtwórz wszyjske",
-  "automodpack.manualDownload.openFolder": "Ôtwórz katalog"
+  "automodpack.manualDownload.openFolder": "Ôtwórz katalog",
+  "automodpack.welcome.title": "Welcome!",
+  "automodpack.welcome.titleNamed": "Welcome, %s!",
+  "automodpack.welcome.server": "Server: %s",
+  "automodpack.welcome.automatic": "We'll get all the mods you need to play on this server.",
+  "automodpack.welcome.risk": "Press Accept only if you trust this server. Mods can run on your computer.",
+  "automodpack.welcome.accept": "Accept"
 }

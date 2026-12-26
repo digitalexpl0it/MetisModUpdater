@@ -56,11 +56,42 @@ public class ServerConfigJsons {
 		return config;
 	}
 
-	static final List<String> FACTORY_FROM_SERVER = List.of("mods/*.jar", "kubejs/**", "emotes/*");
+	/** Previous factory list; existing servers that still have exactly these rules are migrated. */
+	public static final List<String> LEGACY_FACTORY_FROM_SERVER = List.of("mods/*.jar", "kubejs/**", "emotes/*");
+	public static final List<String> FACTORY_FROM_SERVER = List.of(
+			"mods/*.jar", "mods/**/*.jar", "kubejs/**", "emotes/*", "resourcepacks/**", "defaultconfigs/**",
+			"datapacks/**", "global_packs/**", "config/openloader/**", "config/paxi/**");
 	static final List<String> FACTORY_JUNK_EXCLUDE = List.of("**/.*", "**/.*/**", "**/*.{tmp,disabled,bak}");
 	static final List<String> FACTORY_EXCLUDE = List
 			.of("**/.*", "**/.*/**", "**/*.{tmp,disabled,bak}", "kubejs/server_scripts/**");
 	static final List<String> FACTORY_EDITABLE = List.of("options.txt", "config/**");
+
+	/**
+	 * Replaces {@code main.from-server} when it is still exactly the previous factory list. Customized lists stay as the
+	 * admin wrote them.
+	 *
+	 * @return true when the group was rewritten
+	 */
+	public static boolean migrateLegacyFactoryFromServer(ServerConfigFieldsV3 config) {
+		if (config == null || config.modpack == null || config.modpack.groups == null) return false;
+		GroupDeclaration main = config.modpack.groups.get("main");
+		if (main == null || main.fromServer == null) return false;
+		if (!Set.copyOf(main.fromServer).equals(Set.copyOf(LEGACY_FACTORY_FROM_SERVER))) return false;
+		main.fromServer = new LinkedHashSet<>(FACTORY_FROM_SERVER);
+		if (config.modpack.exclude == null) config.modpack.exclude = new LinkedHashSet<>();
+		config.modpack.exclude.add("kubejs/server_scripts/**");
+		return true;
+	}
+
+	/** Factory rules a customized {@code main.from-server} does not already include. */
+	public static List<String> missingFactoryFromServerRules(ServerConfigFieldsV3 config) {
+		if (config == null || config.modpack == null || config.modpack.groups == null) return List.of();
+		GroupDeclaration main = config.modpack.groups.get("main");
+		if (main == null || main.fromServer == null || main.fromServer.isEmpty()) return List.of();
+		if (Set.copyOf(main.fromServer).equals(Set.copyOf(FACTORY_FROM_SERVER))) return List.of();
+		if (Set.copyOf(main.fromServer).equals(Set.copyOf(LEGACY_FACTORY_FROM_SERVER))) return List.of();
+		return FACTORY_FROM_SERVER.stream().filter(rule -> !main.fromServer.contains(rule)).toList();
+	}
 
 	private static GroupDeclaration mainGroupDeclaration() {
 		GroupDeclaration declaration = new GroupDeclaration();

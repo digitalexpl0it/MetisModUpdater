@@ -35,15 +35,13 @@ final class ApplyPolicy {
 
 	private ApplyPolicy() {}
 
-	/** Whether the plan needs a player review: a missing projection, a changed generation identity, any plan impact, or local mods to ask about. */
+	/**
+	 * Whether the plan still needs a player review. Ordinary first installs and later trusted file updates apply without
+	 * one; a Minecraft or loader switch the launcher cannot apply still waits.
+	 */
 	static boolean needsReview(ModpackApply.Prepared plan) {
-		if (plan.installKind() == InstallKind.FIRST_INSTALL) return true;
-		boolean impact = plan.plan().hasWork() || !plan.plan().conflicts().isEmpty()
-				|| !plan.plan().restartReasons().isEmpty()
-				|| plan.update() != null && !plan.update().unownedLocalMods().isEmpty();
-		ModpackJsons.ModpackContentFields installed = plan.installed();
-		if (installed != null && !impact) return false;
-		return installed == null || !PackTarget.fromFlat(installed).equals(plan.plan().packTarget()) || impact;
+		return hasFatalVersionSwitch(plan.plan().restartReasons())
+				|| plan.plan().restartReasons().contains(UpdatePlan.RestartReason.MANUAL_VERSION_SWITCH);
 	}
 
 	/** Whether the plan carries a version switch this client cannot apply without showing the player a preview. */
@@ -89,13 +87,17 @@ final class ApplyPolicy {
 			boolean writesUnverifiedJar,
 			boolean trustedBootstrap,
 			boolean storedLaunchConsent,
-			boolean needsReview) {
+			boolean needsReview,
+			boolean planHasWork) {
 		if (manualVersionSwitch) return LaunchAction.SKIP_MANUAL_VERSION;
-		if (newLocalMods && !trustedBootstrap) return LaunchAction.WAIT_FOR_REVIEW;
+		if (newLocalMods && !trustedBootstrap && installKind != InstallKind.FIRST_INSTALL) {
+			return LaunchAction.WAIT_FOR_REVIEW;
+		}
 		if (!allowsUnverifiedJarWrite(writesUnverifiedJar, trustedBootstrap, storedLaunchConsent)) {
 			return LaunchAction.SKIP_UNVERIFIED_JARS;
 		}
-		return installKind == InstallKind.INSTALLED && !needsReview ? LaunchAction.REUSE_ACTIVE : LaunchAction.APPLY;
+		return installKind == InstallKind.INSTALLED && !needsReview && !planHasWork ? LaunchAction.REUSE_ACTIVE
+				: LaunchAction.APPLY;
 	}
 
 	/** The preload restart demand; standard mods mutations are absorbed only when preload can hot-load them. */

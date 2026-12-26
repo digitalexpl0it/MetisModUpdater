@@ -3,6 +3,7 @@ package pl.skidam.automodpack_core.screen;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import pl.skidam.automodpack_core.change.ChangeSet;
 import pl.skidam.automodpack_core.protocol.CertificatePinMismatchException;
@@ -46,6 +47,7 @@ public final class Prompts {
 	public static final String VERIFY = "verify";
 	public static final String SKIP = "skip";
 	public static final String CONFIRM_SKIP = "confirmSkip";
+	public static final String ACCEPT = "accept";
 	public static final String SWITCH = "switch";
 	public static final String INSTALL_ANYWAY = "install_anyway";
 	public static final String CHANGELOG = "changelog";
@@ -54,7 +56,14 @@ public final class Prompts {
 	public static final String CONFIRM = "confirm";
 	public static final String HOTWIRE_ACCEPT = "hotwireAccept";
 
+	private static volatile Supplier<String> playerName = () -> "";
+
 	private Prompts() {}
+
+	/** The Minecraft adapter fills this so Welcome can greet the player by name. */
+	public static void playerName(Supplier<String> name) {
+		playerName = name == null ? () -> "" : name;
+	}
 
 	public static Prompt offer(String origin) {
 		return base(Kind.OFFER, Text.of("automodpack.offer.title"), Tone.NORMAL)
@@ -343,6 +352,29 @@ public final class Prompts {
 												SECURITY_DOCS_URL + "#make-the-screen-never-appear"),
 										Action.answer(Text.of("automodpack.skip"), Role.OPTIONAL, SKIP),
 										Action.answer(Text.of("automodpack.validation.verify"), Role.PRIMARY, VERIFY))))
+				.holdsLogin(true)
+				.closeAnswer(CANCEL)
+				.parentAnswers(Set.of(CANCEL))
+				.returnTarget(ReturnTarget.MULTIPLAYER)
+				.build();
+	}
+
+	/** First join of a server nothing vouches for yet: Accept pins the server and Cancel installs nothing. */
+	public static Prompt welcomeJoin(String origin) {
+		String name = playerName.get();
+		Line title = name == null || name.isBlank() ? Text.of("automodpack.welcome.title")
+				: Text.of("automodpack.welcome.titleNamed", name.trim());
+		return base(Kind.WELCOME, title, Tone.NORMAL).headers(
+				List.of(new Header(Text.of("automodpack.welcome.server", displayOrigin(origin)), Tone.MUTED, false)))
+				.body(
+						List.of(
+								Paragraph.block(Text.of("automodpack.welcome.automatic"), Tone.NORMAL),
+								Paragraph.block(Text.of("automodpack.welcome.risk"), Tone.WARNING)))
+				.rows(
+						List.of(
+								ActionRow.footer(
+										Action.answer(Text.of("automodpack.cancel"), Role.SECONDARY, CANCEL),
+										Action.answer(Text.of("automodpack.welcome.accept"), Role.PRIMARY, ACCEPT))))
 				.holdsLogin(true)
 				.closeAnswer(CANCEL)
 				.parentAnswers(Set.of(CANCEL))

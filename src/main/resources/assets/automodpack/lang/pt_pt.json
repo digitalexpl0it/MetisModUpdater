@@ -724,5 +724,11 @@
   "automodpack.manualDownload.pending": "Clique para abrir no CurseForge",
   "automodpack.manualDownload.done": "Transferido",
   "automodpack.manualDownload.openAll": "Abrir tudo",
-  "automodpack.manualDownload.openFolder": "Abrir pasta"
+  "automodpack.manualDownload.openFolder": "Abrir pasta",
+  "automodpack.welcome.title": "Welcome!",
+  "automodpack.welcome.titleNamed": "Welcome, %s!",
+  "automodpack.welcome.server": "Server: %s",
+  "automodpack.welcome.automatic": "We'll get all the mods you need to play on this server.",
+  "automodpack.welcome.risk": "Press Accept only if you trust this server. Mods can run on your computer.",
+  "automodpack.welcome.accept": "Accept"
 }

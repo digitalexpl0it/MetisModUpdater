@@ -1,6 +1,7 @@
 package pl.skidam.automodpack_core.client;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -8,19 +9,28 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.IntConsumer;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import pl.skidam.automodpack_core.auth.ConnectionJsons;
 import pl.skidam.automodpack_core.config.ClientConfigJsons;
 import pl.skidam.automodpack_core.config.ServerConfigStore;
 import pl.skidam.automodpack_core.env.Environment;
+import pl.skidam.automodpack_core.fs.DurableFiles;
 import pl.skidam.automodpack_core.fs.FileIntegrity;
 import pl.skidam.automodpack_core.identity.Identity;
+import pl.skidam.automodpack_core.loader.JarFacts;
 import pl.skidam.automodpack_core.modpack.ModpackJsons;
 import pl.skidam.automodpack_core.net.DownloadSource;
 import pl.skidam.automodpack_core.platforms.FetchManager;
+import pl.skidam.automodpack_core.platforms.GitHubReleases;
 import pl.skidam.automodpack_core.platforms.ModrinthAPI;
+import pl.skidam.automodpack_core.protocol.ContractRoutes;
+import pl.skidam.automodpack_core.protocol.DownloadClient;
+import pl.skidam.automodpack_core.protocol.HostJar;
+import pl.skidam.automodpack_core.protocol.WireJsons;
 import pl.skidam.automodpack_core.screen.ScreenManager;
 import pl.skidam.automodpack_core.screen.UpdateType;
 import pl.skidam.automodpack_core.storage.DataRootResolver;
@@ -32,6 +42,7 @@ import pl.skidam.automodpack_core.storage.SharedObjectOwnership;
 import pl.skidam.automodpack_core.update.ClientStorage;
 import pl.skidam.automodpack_core.update.SelfUpdateSwap;
 import pl.skidam.automodpack_core.utils.SemanticVersion;
+import pl.skidam.automodpack_core.utils.Throwables;
 
 public class SelfUpdater {
 	private static final Logger LOGGER = LogManager.getLogger(SelfUpdater.class);
@@ -59,6 +70,40 @@ public class SelfUpdater {
 
 	/** Returns whether a restart into the new build is due. After a failed update the game goes on with this jar, so the caller still has a pack to load. */
 	public static boolean update(ModpackJsons.ModpackContentFields serverModpackContent) {
+		return update(serverModpackContent, null);
+	}
+
+	/**
+	 * Launch-time sync. A fork client takes the server jar when the live advertisement offers one; otherwise this is the
+	 * Modrinth path, skipped for this fork so a join to an official server cannot replace it.
+	 */
+	public static boolean update(
+			ModpackJsons.ModpackContentFields serverModpackContent,
+			ConnectionJsons.ConnectionInfo connection) {
+		if (HostJar.ourVersion(Environment.current().modVersion()) && connection != null && connection.isComplete()) {
+			Optional<WireJsons.AdvertiseFields> advertised = fetchAdvertisement(connection);
+			if (advertised.isPresent() && shouldInstallHostJar(advertised.get(), false)) {
+				InstallOutcome outcome = installHostJar(connection, advertised.get());
+				if (outcome instanceof InstallOutcome.Failed failed) {
+					PreloadErrors.error(LOGGER, "Failed to update AutoModpack", failed.cause());
+					return false;
+				}
+				new ReLauncher(UpdateType.AUTOMODPACK).restart(true);
+				return true;
+			}
+			if (advertised.isPresent() && HostJar.ourVersion(advertised.get().version)) return false;
+		}
+		if (HostJar.ourVersion(Environment.current().modVersion())) {
+			Optional<GitHubReleases.Asset> github = findGitHubUpdate();
+			if (github.isEmpty()) return false;
+			InstallOutcome outcome = installGitHubJar(github.get());
+			if (outcome instanceof InstallOutcome.Failed failed) {
+				PreloadErrors.error(LOGGER, "Failed to update AutoModpack", failed.cause());
+				return false;
+			}
+			new ReLauncher(UpdateType.AUTOMODPACK).restart(true);
+			return true;
+		}
 		Optional<ModrinthAPI> update = findUpdate(serverModpackContent);
 		if (update.isEmpty()) return false;
 		InstallOutcome outcome = installModVersion(update.get());
@@ -70,6 +115,12 @@ public class SelfUpdater {
 		return true;
 	}
 
+	/** Join and launch share this decision: lineage, matching game, advertised jar, and the version-sync opt-in. */
+	public static boolean shouldInstallHostJar(WireJsons.AdvertiseFields advertised, boolean explicitOptIn) {
+		return versionSyncAllowed(explicitOptIn)
+				&& HostJar.needsHostUpdate(advertised, Environment.current().modVersion(), HostJar.localHash());
+	}
+
 	public static Optional<ModrinthAPI> findUpdate(ModpackJsons.ModpackContentFields serverModpackContent) {
 		return findUpdate(serverModpackContent, false);
 	}
@@ -79,6 +130,13 @@ public class SelfUpdater {
 			ModpackJsons.ModpackContentFields serverModpackContent,
 			boolean explicitOptIn) {
 		if (Environment.current().development()) return Optional.empty();
+
+		if (HostJar.ourVersion(Environment.current().modVersion())) {
+			LOGGER.info(
+					"This AutoModpack build never looks itself up on Modrinth; version {}",
+					Environment.current().modVersion());
+			return Optional.empty();
+		}
 
 		if (Environment.current().isServer() && !ServerConfigStore.current().selfUpdater) {
 			LOGGER.info("AutoModpack self-updater is disabled in server config.");
@@ -351,6 +409,217 @@ public class SelfUpdater {
 					currentHash);
 		} catch (Exception e) {
 			return new InstallOutcome.Failed(e);
+		}
+	}
+
+	/** Downloads the advertised host jar over the already trusted pack endpoint, then swaps it in. */
+	public static InstallOutcome installHostJar(
+			ConnectionJsons.ConnectionInfo connection,
+			WireJsons.AdvertiseFields advertised) {
+		if (connection == null || !connection.isComplete() || !HostJar.advertised(advertised)) {
+			return new InstallOutcome.Failed(new IOException("The server did not advertise an AutoModpack jar"));
+		}
+		if (!isReplaceable(GameDirectory.current(), Environment.current().thisModJar())) {
+			return new InstallOutcome.Failed(
+					new IOException(
+							"AutoModpack runs from " + Environment.current().thisModJar()
+									+ ", outside this instance's mods directory, so it cannot replace itself"));
+		}
+		String fileName = HostJar.safeFileName(advertised.jarFileName);
+		Path gameDirectory = GameDirectory.current();
+		DataRootResolver.Location dataLocation = DataRootResolver.resolve(gameDirectory);
+		try (SharedObjectOwnership.Lease lease = SharedObjectOwnership
+				.acquireLease(dataLocation, Set.of(advertised.jarSha1))) {
+			Path currentJar = Environment.current().thisModJar().toAbsolutePath().normalize();
+			Path targetJar = modsDirectory(gameDirectory).resolve(fileName);
+			String currentHash = FileIntegrity.identityHash(currentJar, null);
+			if (currentHash == null || !Files.isRegularFile(currentJar)) {
+				throw new IllegalStateException("Loaded AutoModpack JAR cannot be verified");
+			}
+			Path staged = dataLocation.stagingDirectory().resolve("automodpack-host.jar");
+			Files.createDirectories(staged.getParent());
+			Files.deleteIfExists(staged);
+			WaitingMusic.endRun();
+			ScreenManager.waiting();
+			downloadHostJar(connection, staged);
+			return commitStagedJar(
+					gameDirectory, dataLocation, currentJar, targetJar, staged, advertised.jarSha1, advertised.jarSize,
+					currentHash, "Downloaded server AutoModpack JAR failed verification");
+		} catch (Exception e) {
+			return new InstallOutcome.Failed(e);
+		}
+	}
+
+	/**
+	 * Verifies a staged AutoModpack jar, publishes it into the object store, and swaps {@code mods/} through
+	 * {@link SelfUpdateSwap}. Tests drive this without a live download.
+	 */
+	static InstallOutcome commitStagedJar(
+			Path gameDirectory,
+			DataRootResolver.Location dataLocation,
+			Path currentJar,
+			Path targetJar,
+			Path staged,
+			String expectedSha1,
+			long expectedSize,
+			String currentHash,
+			String verificationFailure) throws IOException {
+		if (!FileIntegrity.matches(staged, expectedSize, expectedSha1)) {
+			Files.deleteIfExists(staged);
+			throw new IllegalStateException(verificationFailure);
+		}
+		requireMetisAutomodpack(staged);
+		Path storeObject = dataLocation.layout().objectFile(expectedSha1);
+		DurableFiles.copy(staged, storeObject);
+		Files.deleteIfExists(staged);
+		if (!FileIntegrity.matches(storeObject, expectedSize, expectedSha1)) {
+			throw new IllegalStateException(verificationFailure);
+		}
+		return commitDownloaded(
+				gameDirectory, dataLocation, currentJar, targetJar, expectedSha1, expectedSize, currentHash);
+	}
+
+	static void requireMetisAutomodpack(Path jar) {
+		JarFacts facts = JarFacts.inspect(jar);
+		String loader = Environment.current().loader();
+		if (!facts.hasMetadata() || facts.id() == null || !"automodpack".equals(facts.id())
+				|| !facts.isCompatibleWith(loader) || !HostJar.ourVersion(facts.version())) {
+			throw new IllegalStateException("Downloaded jar is not a " + loader + " AutoModpack build of this lineage");
+		}
+	}
+
+	static Optional<GitHubReleases.Asset> findGitHubUpdate() {
+		if (Environment.current().development()) return Optional.empty();
+		if (!GitHubReleases.configured()) {
+			LOGGER.info("GitHub Releases lookup is not configured, so this AutoModpack jar stays in place");
+			return Optional.empty();
+		}
+		if (Environment.current().isServer() && !ServerConfigStore.current().selfUpdater) {
+			LOGGER.info("AutoModpack self-updater is disabled in server config.");
+			return Optional.empty();
+		}
+		ClientConfigJsons.ClientConfigFieldsV3 clientConfig = Environment.current().isClient()
+				? ClientStorage.current().clientConfig().current()
+				: null;
+		if (clientConfig != null && !clientConfig.selfUpdater) {
+			LOGGER.info("AutoModpack self-updater is disabled in client config.");
+			return Optional.empty();
+		}
+		if (!isReplaceable(GameDirectory.current(), Environment.current().thisModJar())) {
+			LOGGER.warn(
+					"AutoModpack runs from {}, outside this instance's mods directory, so it cannot replace itself; update that jar by hand",
+					Environment.current().thisModJar());
+			return Optional.empty();
+		}
+		SemanticVersion currentVersion;
+		try {
+			currentVersion = SemanticVersion.parse(Environment.current().modVersion());
+		} catch (IllegalArgumentException e) {
+			LOGGER.error(
+					"Current installed AutoModpack version is corrupt/invalid: " + Environment.current().modVersion());
+			return Optional.empty();
+		}
+		GitHubReleases.Asset asset = GitHubReleases.latestMetis();
+		if (asset == null) {
+			LOGGER.info("GitHub has no newer AutoModpack build for this lineage");
+			return Optional.empty();
+		}
+		SemanticVersion remoteVersion;
+		try {
+			remoteVersion = SemanticVersion.parse(asset.version());
+		} catch (IllegalArgumentException e) {
+			LOGGER.warn("GitHub release version {} is not a usable AutoModpack version", asset.version());
+			return Optional.empty();
+		}
+		String localHash = HostJar.localHash();
+		if (localHash != null && asset.sha1() != null && asset.sha1().equalsIgnoreCase(localHash)) {
+			return Optional.empty();
+		}
+		if (remoteVersion.compareTo(currentVersion) <= 0) {
+			LOGGER.debug(
+					"Installed AutoModpack {} is not older than GitHub release {}", Environment.current().modVersion(),
+					asset.version());
+			return Optional.empty();
+		}
+		LOGGER.info("Updating AutoModpack to {}", asset.version());
+		return Optional.of(asset);
+	}
+
+	static InstallOutcome installGitHubJar(GitHubReleases.Asset asset) {
+		if (asset == null || asset.downloadUrl() == null || asset.fileName() == null || asset.fileSize() < 1) {
+			return new InstallOutcome.Failed(new IOException("GitHub did not advertise an AutoModpack jar"));
+		}
+		if (!isReplaceable(GameDirectory.current(), Environment.current().thisModJar())) {
+			return new InstallOutcome.Failed(
+					new IOException(
+							"AutoModpack runs from " + Environment.current().thisModJar()
+									+ ", outside this instance's mods directory, so it cannot replace itself"));
+		}
+		Path gameDirectory = GameDirectory.current();
+		DataRootResolver.Location dataLocation = DataRootResolver.resolve(gameDirectory);
+		Path staged = dataLocation.stagingDirectory().resolve("automodpack-github.jar");
+		try {
+			Files.createDirectories(staged.getParent());
+			Files.deleteIfExists(staged);
+			WaitingMusic.endRun();
+			ScreenManager.waiting();
+			new HttpFileDownloader().download(
+					new DownloadSource(asset.downloadUrl(), DownloadSource.Provider.GITHUB), staged, asset.fileSize(),
+					0, asset.fileSize(), null, 0, null);
+			String sha1 = FileIntegrity.identityHash(staged, null);
+			if (sha1 == null || Files.size(staged) != asset.fileSize()) {
+				throw new IllegalStateException("Downloaded GitHub AutoModpack JAR failed verification");
+			}
+			try (SharedObjectOwnership.Lease lease = SharedObjectOwnership.acquireLease(dataLocation, Set.of(sha1))) {
+				Path currentJar = Environment.current().thisModJar().toAbsolutePath().normalize();
+				Path targetJar = modsDirectory(gameDirectory).resolve(Path.of(asset.fileName()).getFileName());
+				String currentHash = FileIntegrity.identityHash(currentJar, null);
+				if (currentHash == null || !Files.isRegularFile(currentJar)) {
+					throw new IllegalStateException("Loaded AutoModpack JAR cannot be verified");
+				}
+				return commitStagedJar(
+						gameDirectory, dataLocation, currentJar, targetJar, staged, sha1, asset.fileSize(), currentHash,
+						"Downloaded GitHub AutoModpack JAR failed verification");
+			}
+		} catch (Exception e) {
+			try {
+				Files.deleteIfExists(staged);
+			} catch (IOException cleanup) {
+				e.addSuppressed(cleanup);
+			}
+			return new InstallOutcome.Failed(e);
+		}
+	}
+
+	public static boolean versionSyncAllowed(boolean explicitOptIn) {
+		if (explicitOptIn || !Environment.current().isClient()) return true;
+		try {
+			return ClientStorage.current().clientConfig().current().syncAutoModpackVersion;
+		} catch (RuntimeException e) {
+			LOGGER.warn("Cannot read sync-automodpack-version; leaving the installed AutoModpack jar in place", e);
+			return false;
+		}
+	}
+
+	private static Optional<WireJsons.AdvertiseFields> fetchAdvertisement(ConnectionJsons.ConnectionInfo connection) {
+		try {
+			return Optional.of(AdvertiseFetcher.fetchAsync(connection, false).join());
+		} catch (RuntimeException e) {
+			LOGGER.warn("Cannot read the server AutoModpack advertisement for version sync", Throwables.unwrap(e));
+			return Optional.empty();
+		}
+	}
+
+	private static void downloadHostJar(ConnectionJsons.ConnectionInfo connection, Path destination) throws Exception {
+		DownloadClient client = DownloadClient
+				.createAsync(connection, null, ManifestFetcher.manualValidationCallbackAsync(connection, false))
+				.join();
+		try {
+			client.downloadDocument(
+					ContractRoutes.AUTOMODPACK_JAR_KEY.getBytes(StandardCharsets.UTF_8), destination, null,
+					(IntConsumer) null).join();
+		} finally {
+			client.close();
 		}
 	}
 }

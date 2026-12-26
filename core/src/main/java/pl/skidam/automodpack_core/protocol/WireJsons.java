@@ -111,6 +111,10 @@ public final class WireJsons {
 		public boolean secretRequired;
 		public PackSummaryFields pack;
 		public RouteFields route;
+		/** SHA-1 of the running AutoModpack jar this host will serve at {@code /automodpack-mod.jar}. */
+		public String jarSha1;
+		public long jarSize;
+		public String jarFileName;
 
 		public String toJson() {
 			return ConfigTools.COMPACT.toJson(this);

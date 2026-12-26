@@ -12,7 +12,9 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -37,6 +39,7 @@ import pl.skidam.automodpack_core.change.GenerationDiff;
 import pl.skidam.automodpack_core.change.PlatformReferences;
 import pl.skidam.automodpack_core.config.ServerConfigJsons;
 import pl.skidam.automodpack_core.config.ServerConfigStore;
+import pl.skidam.automodpack_core.config.merge.ConfigMerger;
 import pl.skidam.automodpack_core.env.Environment;
 import pl.skidam.automodpack_core.export.LauncherArchive;
 import pl.skidam.automodpack_core.export.LauncherPacks;
@@ -55,6 +58,7 @@ import pl.skidam.automodpack_core.modpack.Refusal;
 import pl.skidam.automodpack_core.modpack.boot.BootReport;
 import pl.skidam.automodpack_core.modpack.boot.BootRules;
 import pl.skidam.automodpack_core.modpack.boot.GroupBootCheck;
+import pl.skidam.automodpack_core.modpack.boot.ShippedMods;
 import pl.skidam.automodpack_core.modpack.candidate.CandidateBuildException;
 import pl.skidam.automodpack_core.modpack.candidate.ExcludedCandidate;
 import pl.skidam.automodpack_core.modpack.candidate.ModpackCandidate;
@@ -288,6 +292,8 @@ public class ModpackExecutor {
 	private RevertResult revertLocked(long targetSeq, String inlineNotes) throws Exception {
 		GenerationStore.Publication publication = null;
 		try {
+			String missingRequired = refuseRevertRequiredMods(targetSeq, config.get());
+			if (missingRequired != null) throw new IllegalArgumentException(missingRequired);
 			GenerationPatchNotes.Resolution notes = GenerationPatchNotes.resolve(inlineNotes, patchNotesFile);
 			publication = generationStore.publishRestore(targetSeq, notes.text());
 			consumePatchNotes(notes);
@@ -493,6 +499,8 @@ public class ModpackExecutor {
 				CandidateState candidateState = candidateState(
 						current, candidate, token, diff, checkGroups(candidate, serverConfig), Optional.empty());
 				logProblems(candidateState.boot());
+				String missingRequired = refuseRequiredMods(candidateState.boot());
+				if (missingRequired != null) return new Rejected(new Refusal(missingRequired, null));
 				if (expectedGuardToken != null && !expectedGuardToken.equals(candidateState.reviewGuard())) {
 					return new Rejected(new Refusal(GUARD_MISMATCH, null));
 				}
@@ -680,6 +688,82 @@ public class ModpackExecutor {
 			if (problem.byDefault()) LOGGER.error(text);
 			else LOGGER.warn(text);
 		}
+	}
+
+	private String refuseRevertRequiredMods(long targetSeq, ServerConfigJsons.ServerConfigFieldsV3 serverConfig)
+			throws IOException {
+		GroupManifest manifest = generationStore.manifestAt(targetSeq);
+		String refused = refuseRequiredMods(checkStored(manifest, shippedFromStore(manifest), serverConfig));
+		return refused == null ? null : refused.replace("Cannot publish:", "Cannot revert:");
+	}
+
+	private BootReport checkStored(
+			GroupManifest manifest,
+			ShippedMods shipped,
+			ServerConfigJsons.ServerConfigFieldsV3 serverConfig) {
+		Environment environment = Environment.current();
+		VersionRules versions = versionRules.get();
+		if (versions == null || !present(environment.loader())) return BootReport.CLEAN;
+		try {
+			boolean advertised = serverConfig.advertiseVersionsToSync;
+			Identity identity = Identity.of(dataLayout.root());
+			JarFacts ownJar = environment.thisModJar() == null ? null
+					: identity.mods.inspect(environment.thisModJar(), identity.files);
+			BootRules rules = new BootRules(
+					environment.loader(), versions, advertised ? environment.mcVersion() : null,
+					advertised ? environment.loaderVersion() : null, ownJar);
+			Path overrides = rules.overrideFile() == null ? null : serverRoot.resolve(rules.overrideFile());
+			return GroupBootCheck.run(
+					manifest, shipped, rules,
+					overrides == null || !Files.isRegularFile(overrides) ? null : Files.readAllBytes(overrides));
+		} catch (IOException | RuntimeException e) {
+			LOGGER.error("Could not check the restored pack for mods that stop the game", e);
+			return new BootReport(
+					List.of(
+							new BootReport.Problem(
+									"Could not check the pack for mods that stop the game:",
+									List.of(Throwables.detail(e)), false)));
+		}
+	}
+
+	private ShippedMods shippedFromStore(GroupManifest manifest) throws IOException {
+		Identity identity = Identity.of(dataLayout.root());
+		Map<String, List<JarFacts>> jars = new LinkedHashMap<>();
+		Map<String, Map<String, ShippedMods.OverrideFile>> overrides = new LinkedHashMap<>();
+		for (var group : manifest.groups().entrySet()) {
+			for (var file : group.getValue().files().entrySet()) {
+				Path object = DataRootResolver.objectFile(generationStore.objectRoot(), file.getValue().sha1());
+				if (ModpackPathPolicy.isActiveCanonicalMod(file.getKey())) {
+					JarFacts facts = identity.mods.inspect(object, file.getValue().sha1(), identity.files);
+					jars.computeIfAbsent(group.getKey(), ignored -> new ArrayList<>()).add(facts);
+				} else if (BootRules.isOverrideFile(file.getKey())) {
+					overrides.computeIfAbsent(file.getKey(), ignored -> new LinkedHashMap<>())
+							.put(
+									group.getKey(),
+									new ShippedMods.OverrideFile(Files.readAllBytes(object), file.getValue().merge()));
+				}
+			}
+		}
+		return new ShippedMods(jars, overrides, ModpackExecutor::mergeOverrides);
+	}
+
+	private static byte[] mergeOverrides(String path, List<byte[]> layers) throws IOException {
+		return ConfigMerger
+				.apply(path, null, layers.stream().map(layer -> new ConfigMerger.Layer(layer, false)).toList(), null)
+				.bytes();
+	}
+
+	/** Why a default player could not start with this pack, or null when every required mod is present. */
+	static String refuseRequiredMods(BootReport report) {
+		List<BootReport.Problem> required = report.requiredByDefault();
+		if (required.isEmpty()) return null;
+		StringBuilder detail = new StringBuilder(
+				"Cannot publish: a default player would be missing a required mod or have the wrong version.");
+		for (BootReport.Problem problem : required) {
+			detail.append('\n').append(problem.headline());
+			for (String line : problem.lines()) detail.append("\n  ").append(line);
+		}
+		return detail.toString();
 	}
 
 	/**

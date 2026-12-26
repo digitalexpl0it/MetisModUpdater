@@ -164,6 +164,23 @@ class JoinSessionTest {
 	}
 
 	@Test
+	void requiredJoinRunsVersionSyncBeforeThePack() throws Exception {
+		SelectedModpackTarget target = installed("base");
+		ConnectionJsons.ConnectionInfo connection = connection("origin.example", "endpoint.example");
+		fetcher.reply(fetched(target, connection, secret(), new CountingTransport()));
+		AtomicBoolean versionSync = new AtomicBoolean();
+
+		JoinOutcome outcome = session.reconcile(connection, secret(), true, () -> {
+			versionSync.set(true);
+			return true;
+		}).get(AWAIT_SECONDS, TimeUnit.SECONDS);
+
+		assertEquals(JoinOutcome.UPDATE_REQUIRED, outcome);
+		assertTrue(versionSync.get(), "a required join still runs the version sync");
+		assertEquals(0, fetcher.calls, "a version sync answers before any pack fetch");
+	}
+
+	@Test
 	void acceptingTheOfferSyncsTheVersionBeforeThePack() throws Exception {
 		ConnectionJsons.ConnectionInfo connection = connection("origin.example", "endpoint.example");
 		AtomicBoolean versionSync = new AtomicBoolean();

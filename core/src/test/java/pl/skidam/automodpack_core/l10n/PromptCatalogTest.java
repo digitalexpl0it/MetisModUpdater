@@ -139,6 +139,13 @@ class PromptCatalogTest {
 								new IOException("boom"), "automodpack.error.storage", FailureCategory.STORAGE,
 								FailureDestination.MULTIPLAYER, () -> {})));
 		prompts.add(Prompts.pinMismatch("origin.example:25565", "AA:BB", "CC:DD"));
+		prompts.add(Prompts.welcomeJoin("origin.example:25565"));
+		Prompts.playerName(() -> "Steve");
+		try {
+			prompts.add(Prompts.welcomeJoin("origin.example:25565"));
+		} finally {
+			Prompts.playerName(() -> "");
+		}
 		prompts.add(Prompts.fingerprintVerification("AA:BB:CC:DD", "origin.example:25565"));
 		prompts.add(Prompts.fingerprintVerification("AA:BB:CC:DD", "AA:BB:CC:DD\nEE:FF", true, "origin.example:25565"));
 		for (Throwable cause : routedFailureCauses()) {

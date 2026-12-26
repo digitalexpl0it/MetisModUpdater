@@ -11,7 +11,7 @@ After an edit, run `/automodpack config reload`. Most settings apply right away,
 | `modpack-host` | `true` | Runs the built-in modpack host. Set it to `false` only when something else serves the pack, see [hosting](../hosting). |
 | `generate-modpack-on-start` | `true` | Publishes the pack on every server start, making a new version only when something changed. If the pack is broken, the server stops with `Failed to generate modpack: ...`. |
 | `require-automodpack` | `true` | Players need a compatible version of AutoModpack to join, and AutoModpack installs or updates the server's pack before they get in. A player with a [detached](../players#detached-packs) pack joins with their own files. With `false`, players without AutoModpack can join, and players with it are asked whether they want the pack. While the server has no pack to give, players on the server's mod loader can join. |
-| `self-updater` | `false` | Updates AutoModpack on the server from Modrinth when a newer stable release exists. |
+| `self-updater` | `false` | On this line, looks up a newer `*-metis.*` AutoModpack jar on GitHub Releases. It stays a no-op until the GitHub repository is configured. Official AutoModpack still uses Modrinth. |
 | `advertise-versions-to-sync` | `true` | Tells players which Minecraft version, mod loader, and loader version the pack needs, so [supported launchers](../compatibility/launchers) can switch the instance for them. While it is on and the pack is required, the server accepts only its own mod loader. With `false`, the server sends only the files, and players on any loader can sync. |
 | `auto-prune-storage` | `true` | Deletes the files of old pack versions after each publish. The newest five versions always keep theirs. With `false`, every version does. See [going back to an older version](../publishing#go-back-to-an-older-version). |
 | `auto-prune-days` | `30` | How many days a pack version keeps its files after a newer one replaced it, in addition to the newest five versions. |
@@ -32,7 +32,7 @@ To make players reconnect when they install an update while playing, add `force-
 
 ## Groups
 
-Each `[groups.<id>]` table declares one group, whose files come from `automodpack/host-modpack/<id>/` and from its `from-server` rules. A folder without a table is not a group, and the pack needs at least one group, so a fresh file has `[groups.main]` with `selection = "REQUIRED"` and `from-server = ["mods/*.jar", "kubejs/**", "emotes/*"]`. [Optional groups](../groups) shows how to use them. A key you leave out takes its default.
+Each `[groups.<id>]` table declares one group, whose files come from `automodpack/host-modpack/<id>/` and from its `from-server` rules. A folder without a table is not a group, and the pack needs at least one group, so a fresh file has `[groups.main]` with `selection = "REQUIRED"` and `from-server = ["mods/*.jar", "mods/**/*.jar", "kubejs/**", "emotes/*", "resourcepacks/**", "defaultconfigs/**", "datapacks/**", "global_packs/**", "config/openloader/**", "config/paxi/**"]`. An existing server whose `main.from-server` is still exactly the old factory list is migrated to these defaults on load. A customized list is left as written, and the server log names the rules you can add. [Optional groups](../groups) shows how to use them. A key you leave out takes its default.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

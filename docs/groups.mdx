@@ -88,7 +88,7 @@ Players who pick 'Distant Horizons' cannot start the game:
   Group 'libs' has it. Set in [groups.horizons]: requires = ["libs"]
 ```
 
-These are warnings, and you decide what to change. The check covers what mods declare about each other, Minecraft, and the loader, so also start the game with your most important choices yourself. Minecraft and loader versions are left out when [`advertise-versions-to-sync`](configuration/server-config#general) is off.
+A missing required mod or a wrong version for a player who changes nothing refuses the publish. Problems that only appear when a player picks extra groups stay warnings, and you decide what to change. The check covers what mods declare about each other, Minecraft, and the loader, so also start the game with your most important choices yourself. Minecraft and loader versions are left out when [`advertise-versions-to-sync`](configuration/server-config#general) is off.
 
 If a mod's own rule is too strict, ship the loader's override file in the group that has the mod: `config/fabric_loader_dependencies.json` on Fabric, or `config/fml.toml` with `[dependencyOverrides]` on NeoForge. The check then follows it for the players who get that group.
 

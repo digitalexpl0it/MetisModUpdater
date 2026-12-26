@@ -141,6 +141,7 @@ final class AutoTestScreens {
 				() -> ScreenManager.show(
 						Prompts.identityMismatch(
 								"play.example.com:25565", FINGERPRINT, null, FailureDestination.CURRENT_SCREEN)));
+		f.put("prompt.welcome", () -> ScreenManager.show(Prompts.welcomeJoin("play.example.com:25565")));
 		f.put(
 				"prompt.fingerprint",
 				() -> ScreenManager.show(Prompts.fingerprintVerification(FINGERPRINT, "play.example.com:25565")));

@@ -790,6 +790,89 @@ class ScannerTest {
 		assertEquals(sha1("content-two"), change.toSha1());
 		assertEquals("config/example.txt", change.path());
 	}
+
+	@Test
+	void nestedModsResourcePacksAndDefaultConfigsShipFromTheServerFolder() throws Exception {
+		Path server = Files.createDirectories(tempDir.resolve("server"));
+		Path groups = tempDir.resolve("groups");
+		Files.createDirectories(server.resolve("mods/client"));
+		Files.createDirectories(server.resolve("resourcepacks"));
+		Files.createDirectories(server.resolve("defaultconfigs"));
+		writeModJar(server.resolve("mods/top.jar"));
+		writeModJar(server.resolve("mods/client/nested.jar"));
+		Files.writeString(server.resolve("resourcepacks/book.zip"), "resource", StandardCharsets.UTF_8);
+		Files.writeString(server.resolve("defaultconfigs/pack.toml"), "config", StandardCharsets.UTF_8);
+		var files = scan(
+				server, groups,
+				Map.of(
+						"main",
+						group("mods/*.jar", "mods/**/*.jar", "resourcepacks/**", "defaultconfigs/**", "datapacks/**")))
+				.manifest()
+				.groups()
+				.get("main")
+				.files();
+		assertTrue(files.containsKey("mods/top.jar"));
+		assertTrue(files.containsKey("mods/client/nested.jar"));
+		assertTrue(files.containsKey("resourcepacks/book.zip"));
+		assertTrue(files.containsKey("defaultconfigs/pack.toml"));
+	}
+
+	@Test
+	void worldDatapacksPublishAsClientDatapacksAndSkipWorldSaves() throws Exception {
+		Path server = Files.createDirectories(tempDir.resolve("server"));
+		Path groups = tempDir.resolve("groups");
+		Files.writeString(server.resolve("server.properties"), "level-name=adventure\n", StandardCharsets.UTF_8);
+		Files.createDirectories(server.resolve("adventure/datapacks/books/data"));
+		Files.writeString(
+				server.resolve("adventure/datapacks/books/data/lore.txt"), "dragon lore", StandardCharsets.UTF_8);
+		Files.createDirectories(server.resolve("adventure/region"));
+		Files.writeString(server.resolve("adventure/region/r.0.0.mca"), "chunk", StandardCharsets.UTF_8);
+		Files.writeString(server.resolve("adventure/level.dat"), "world", StandardCharsets.UTF_8);
+		var files = scan(server, groups, Map.of("main", group("datapacks/**"))).manifest().groups().get("main").files();
+		assertTrue(files.containsKey("datapacks/books/data/lore.txt"));
+		assertFalse(files.containsKey("adventure/datapacks/books/data/lore.txt"));
+		assertFalse(files.keySet().stream().anyMatch(path -> path.startsWith("adventure/")));
+	}
+
+	@Test
+	void rootAndWorldDatapacksThatPublishTheSamePathRefuseTheScan() throws Exception {
+		Path server = Files.createDirectories(tempDir.resolve("server"));
+		Path groups = tempDir.resolve("groups");
+		Files.createDirectories(server.resolve("datapacks"));
+		Files.createDirectories(server.resolve("world/datapacks"));
+		Files.writeString(server.resolve("datapacks/lore.zip"), "root", StandardCharsets.UTF_8);
+		Files.writeString(server.resolve("world/datapacks/lore.zip"), "world", StandardCharsets.UTF_8);
+		CandidateBuildException failure = assertThrows(
+				CandidateBuildException.class, () -> scan(server, groups, Map.of("main", group("datapacks/**"))));
+		assertTrue(failure.getMessage().contains("datapacks/lore.zip"), failure.getMessage());
+		assertTrue(failure.getMessage().contains("datapacks"), failure.getMessage());
+	}
+
+	@Test
+	void lanWorldDatapacksPublishAsClientDatapacks() throws Exception {
+		Path server = Files.createDirectories(tempDir.resolve("server"));
+		Path groups = tempDir.resolve("groups");
+		Files.writeString(server.resolve("server.properties"), "level-name=adventure\n", StandardCharsets.UTF_8);
+		Files.createDirectories(server.resolve("saves/adventure/datapacks/books/data"));
+		Files.writeString(
+				server.resolve("saves/adventure/datapacks/books/data/lore.txt"), "lan lore", StandardCharsets.UTF_8);
+		var files = scan(server, groups, Map.of("main", group("datapacks/**"))).manifest().groups().get("main").files();
+		assertTrue(files.containsKey("datapacks/books/data/lore.txt"));
+		assertFalse(files.keySet().stream().anyMatch(path -> path.startsWith("saves/")));
+	}
+
+	@Test
+	void hostModpackDatapackWinsOverAWorldCopyOfTheSamePath() throws Exception {
+		Path server = Files.createDirectories(tempDir.resolve("server"));
+		Path groups = tempDir.resolve("groups");
+		Files.createDirectories(groups.resolve("main/datapacks"));
+		Files.createDirectories(server.resolve("world/datapacks"));
+		Files.writeString(groups.resolve("main/datapacks/lore.zip"), "host", StandardCharsets.UTF_8);
+		Files.writeString(server.resolve("world/datapacks/lore.zip"), "world", StandardCharsets.UTF_8);
+		var files = scan(server, groups, Map.of("main", group("datapacks/**"))).manifest().groups().get("main").files();
+		assertEquals(HashUtils.sha1("host".getBytes(StandardCharsets.UTF_8)), files.get("datapacks/lore.zip").sha1());
+	}
+
 	enum JarKind {
 		FABRIC, FABRIC_SERVER, FORGE_IGNORE, FORGE_MATCH, FORGE_NESTED_IGNORE, NEOFORGE_SERVER, PLAIN, GAMELIBRARY
 	}

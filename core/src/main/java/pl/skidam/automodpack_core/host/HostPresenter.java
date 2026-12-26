@@ -336,6 +336,10 @@ final class HostPresenter {
 							absence -> line(
 									"PUBLISHING THIS WOULD BE REFUSED: " + absence.detail(), ReplySink.Tone.YELLOW,
 									false));
+			String missingRequired = ModpackExecutor.refuseRequiredMods(ready.state().boot());
+			if (missingRequired != null) {
+				line("PUBLISHING THIS WOULD BE REFUSED: " + missingRequired, ReplySink.Tone.YELLOW, false);
+			}
 			if (ready.state().parent().isEmpty()) {
 				line(
 						"Guarded publication is unavailable until an unguarded root publication exists",

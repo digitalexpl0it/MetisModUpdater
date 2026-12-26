@@ -376,7 +376,7 @@ public final class ModpackSync {
 				loadLocalModpack(route);
 				return;
 			}
-			if (SelfUpdater.update(selectedTarget.flatTarget())) return;
+			if (SelfUpdater.update(selectedTarget.flatTarget(), fetched.connection())) return;
 			try (ModpackUpdater updater = new ModpackUpdater(
 					storage, modpackLoader, selectedTarget,
 					ModpackUpdater.Source.live(fetched.connection(), fetched.takeTransport()))) {
@@ -388,7 +388,13 @@ public final class ModpackSync {
 	private void bootLocalOrSelfUpdate(Seeded route) throws Exception {
 		boolean projectionActive = hasActiveProjection();
 		if (projectionActive) loadLocalModpack(route);
-		if (storage.activeModpackId().isBlank() || !projectionActive) SelfUpdater.update();
+		if (storage.activeModpackId().isBlank() || !projectionActive) {
+			ConnectionJsons.ConnectionInfo connection = route == null ? null : route.connection();
+			if (connection != null) SelfUpdater.update(null, connection);
+			else SelfUpdater.update();
+		} else if (route != null && route.connection() != null) {
+			SelfUpdater.update(null, route.connection());
+		}
 	}
 
 	private void loadLocalModpack(Seeded route) throws Exception {

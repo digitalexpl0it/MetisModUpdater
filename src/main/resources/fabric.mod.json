@@ -6,12 +6,13 @@
   "description": "${description}",
   "icon": "icon.png",
   "authors": [
-    "Skidam"
+    "Skidam",
+    "DigitalExpl0it"
   ],
   "contact": {
-    "homepage": "https://modrinth.com/mod/automodpack",
-    "sources": "https://github.com/Skidamek/AutoModpack/",
-    "issues": "https://github.com/Skidamek/AutoModpack/issues/"
+    "homepage": "https://github.com/digitalexpl0it/MetisModUpdater",
+    "sources": "https://github.com/digitalexpl0it/MetisModUpdater",
+    "issues": "https://github.com/digitalexpl0it/MetisModUpdater/issues"
   },
   "license": "LGPL-3.0-or-later",
   "environment": "*",

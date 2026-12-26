@@ -7,7 +7,7 @@ Every file in the pack belongs to a group, and a new server has one group, `main
 Each group gets its files from two places:
 
 1. **Its folder**, `automodpack/host-modpack/<group-id>/`. Everything in it ships unless an `exclude` rule matches, and it is laid out like the player's game folder, so `host-modpack/main/mods/x.jar` lands in the player's `mods/x.jar`. Put files here that the server does not use itself, like client-only mods, resource packs, and shader packs.
-2. **Its `from-server` rules** in `server.toml`, which copy matching files from the server folder. For `main` the default is `mods/*.jar`, `kubejs/**`, and `emotes/*`.
+2. **Its `from-server` rules** in `server.toml`, which copy matching files from the server folder. For `main` the default is `mods/*.jar`, `mods/**/*.jar`, `kubejs/**`, `emotes/*`, `resourcepacks/**`, `defaultconfigs/**`, `datapacks/**`, `global_packs/**`, `config/openloader/**`, and `config/paxi/**`. `config/**` is not included by default, because those files are often server-specific and stay editable. Dedicated-server worlds keep datapacks under `{level-name}/datapacks`, and those files ship to players as `datapacks/` so book and data content arrives without the rest of the world. If the same published datapack path exists in both the server `datapacks/` folder and the world datapacks folder, publishing is refused. `host-modpack/` still wins over `from-server`.
 
 When both places have a file at the same path, the file from the folder wins.
 
@@ -27,7 +27,7 @@ exclude = ["**/.*", "**/.*/**", "**/*.{tmp,disabled,bak}", "kubejs/server_script
 ```toml
 [groups.main]
 selection = "REQUIRED"
-from-server = ["mods/*.jar", "kubejs/**", "emotes/*", "config/**", "resourcepacks/*.zip"]
+from-server = ["mods/*.jar", "mods/**/*.jar", "kubejs/**", "emotes/*", "resourcepacks/**", "defaultconfigs/**", "datapacks/**", "config/**"]
 ```
 
 **Keep server and client mods completely apart.** Set `from-server = []` on `main` and put every client file in `automodpack/host-modpack/main/`, so the server's own `mods` folder no longer affects the pack.
@@ -94,7 +94,7 @@ Both `PLATFORMS` values keep any mod that a shipped mod needs. `/automodpack gen
 
 ## What never ships
 
-AutoModpack always leaves out its own jar (players get AutoModpack from Modrinth, in the server's version), everything in the server's `automodpack/` folder, symbolic links, and files with names Windows reserves, like `con` or `nul`.
+AutoModpack always leaves out its own jar from the pack. Players on this server's AutoModpack line download that jar from the server when their copy is behind; official AutoModpack builds still take a matching version from Modrinth. It also leaves out everything in the server's `automodpack/` folder, symbolic links, and files with names Windows reserves, like `con` or `nul`.
 
 A publish stops with an error for files in `saves/`, `logs/`, `screenshots/`, or `crash-reports/`, for two paths that differ only in letter case, for names with the characters `< > : " | ? *`, and for the names `automodpack-content.json` and `mods/automodpack-generated.jar`, which AutoModpack uses itself.
 

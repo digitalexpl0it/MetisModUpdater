@@ -8,8 +8,8 @@ The player settings live in `automodpack/client.toml` inside the instance folder
 | --- | --- |
 | `update-selected-modpack-on-launch` (`true`) | Checks for updates at every game start and installs them before the game loads. `false` updates on join instead. See [updates](../players#updates). |
 | `load-packs-only-on-their-server` (`false`) | Experimental. Loads a pack when you join its server and unloads it when you leave. See [packs only on their server](../compatibility/mods#packs-only-on-their-server). |
-| `self-updater` (`false`) | Updates AutoModpack from Modrinth to a newer stable release while no pack is active. |
-| `sync-automodpack-version` (`true`) | Installs the AutoModpack version the server runs, newer or older, from Modrinth. |
+| `self-updater` (`false`) | On this line, looks up a newer `*-metis.*` AutoModpack jar on GitHub Releases while no pack is active. It stays a no-op until the GitHub repository is configured. Official AutoModpack still uses Modrinth. |
+| `sync-automodpack-version` (`true`) | Installs the AutoModpack jar the server runs when this client is on that server's AutoModpack line. Official AutoModpack builds still take a matching version from Modrinth. |
 | `sync-versions` (`true`) | Switches the instance to the Minecraft version and mod loader the pack needs on [some launchers](../compatibility/launchers). |
 | `play-music` (`true`) | Plays music during a download. The music button on the download screen also turns it off. |
 | `show-modpack-settings-button` (`true`) | Shows the **Modpacks** button on the multiplayer screen. The config button in your mod list opens the same screen. |

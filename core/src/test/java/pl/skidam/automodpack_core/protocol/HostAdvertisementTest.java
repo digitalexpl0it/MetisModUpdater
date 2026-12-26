@@ -62,6 +62,10 @@ class HostAdvertisementTest {
 		assertEquals("fabric", ad.loader);
 		assertEquals("0.16.10", ad.loaderVersion);
 		assertEquals("abc1234", ad.pack.modpackId);
+		assertEquals("5.0.0-rc.8", ad.version);
+		assertTrue(ad.jarSha1 != null && ad.jarSha1.length() == 40);
+		assertTrue(ad.jarSize > 0);
+		assertTrue(ad.jarFileName != null && ad.jarFileName.endsWith(".jar"));
 
 		config.advertiseVersionsToSync = false;
 		ad = HostAdvertisement.build(hosting());

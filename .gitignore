@@ -24,9 +24,19 @@ bin/
 .classpath
 .project
 
-# macos
+# local editor and agent files
+
+.cursor/
+.claude/
+.history/
+*.swp
+*~
+
+# macos and windows
 
 *.DS_Store
+Thumbs.db
+Desktop.ini
 
 # fabric
 
@@ -52,3 +62,13 @@ bench/raw/
 
 # The generated bench scenario (autotester/scenarios/bench.yaml) is built locally by bench/gen_scenarios.py.
 autotester/scenarios/bench.yaml
+
+# local secrets and crash dumps
+
+.env
+.env.*
+*.pem
+*.p12
+hs_err_pid*
+replay_pid*
+crash-reports/

@@ -2,6 +2,7 @@ package pl.skidam.automodpack.client;
 
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -34,16 +35,22 @@ import pl.skidam.automodpack_core.client.SessionUpdateState;
 import pl.skidam.automodpack_core.screen.UpdateType;
 import pl.skidam.automodpack_core.modpack.GenerationJsons;
 import pl.skidam.automodpack_core.modpack.generation.PackDocument;
+import pl.skidam.automodpack_core.modpack.generation.SelectedModpackTarget;
 import pl.skidam.automodpack_core.modpack.group.GroupManifest;
 import pl.skidam.automodpack_core.modpack.SelectionIntent;
 import pl.skidam.automodpack_core.screen.DownloadView;
+import pl.skidam.automodpack_core.screen.FailureCategory;
+import pl.skidam.automodpack_core.screen.FailureDestination;
+import pl.skidam.automodpack_core.screen.FailureRequest;
 import pl.skidam.automodpack_core.screen.HistoryViewRequest;
 import pl.skidam.automodpack_core.screen.LiveLoadStatus;
 import pl.skidam.automodpack_core.screen.ManualDownloadView;
 import pl.skidam.automodpack_core.screen.PreviewPayload;
 import pl.skidam.automodpack_core.screen.Prompt;
 import pl.skidam.automodpack_core.screen.Prompts;
+import pl.skidam.automodpack_core.screen.ReviewConsent;
 import pl.skidam.automodpack_core.screen.ReviewPayload;
+import pl.skidam.automodpack_core.screen.ScreenManager;
 import pl.skidam.automodpack_core.screen.ScreenService;
 import pl.skidam.automodpack_core.screen.TransientAttention;
 
@@ -56,6 +63,20 @@ public class ScreenImpl implements ScreenService {
 	private static boolean transientAttention;
 	private static final TransientAttention ATTENTION = new TransientAttention();
 	private static final LoadingTransition LOADING_TRANSITION = new LoadingTransition(ScreenImpl::executeOnClient);
+
+	public ScreenImpl() {
+		Prompts.playerName(ScreenImpl::localPlayerName);
+	}
+
+	private static String localPlayerName() {
+		try {
+			var user = Minecraft.getInstance().getUser();
+			return user == null || user.getName() == null ? "" : user.getName();
+		} catch (RuntimeException e) {
+			LOGGER.debug("Cannot read the local player name for Welcome", e);
+			return "";
+		}
+	}
 
 	private static void executeOnClient(Runnable task) {
 		Minecraft.getInstance().execute(task);
@@ -114,6 +135,37 @@ public class ScreenImpl implements ScreenService {
 	public void welcome(ReviewPayload payload) {
 		ATTENTION.commitSuccessor();
 		executeOnClient(() -> setScreen(new PackConfirmScreen(payload)));
+	}
+
+	@Override
+	public boolean chooseGroups(
+			SelectedModpackTarget target,
+			String origin,
+			Set<String> newGroups,
+			ReviewConsent actions,
+			Runnable onChosen,
+			Runnable onCancel) {
+		ATTENTION.commitSuccessor();
+		executeOnClient(() -> {
+			Screen parent = returnTarget(flowParent());
+			setScreen(
+					GroupSelectionScreen.forReview(
+							parent, target, origin, newGroups, actions, intent -> {
+								try {
+									if (actions != null) {
+										actions.reselectAndPreview().accept(intent);
+									} else if (onChosen != null) {
+										onChosen.run();
+									}
+								} catch (RuntimeException e) {
+									ScreenManager.failure(
+											FailureRequest.of(
+													e, "automodpack.error.update", FailureCategory.UPDATE,
+													FailureDestination.MULTIPLAYER, null));
+								}
+							}, onCancel));
+		});
+		return true;
 	}
 
 	@Override

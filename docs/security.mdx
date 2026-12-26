@@ -6,16 +6,15 @@ To stop that, each server has a signing key that never leaves the server, and pl
 
 This proves where the pack comes from. Whether the pack is safe is up to its owner, and a hacked server keeps its key, so the check keeps passing for whoever took it over. Only join servers whose owners you trust.
 
-## On the verification screen
+## On the welcome screen
 
-**Server verification** appears the first time you join a server that nothing vouches for yet. That is normal for a new server and does not mean anything is wrong. Server owners can use any setup below so players never see it.
+**Welcome** appears the first time you join a server that nothing vouches for yet. That is normal for a new server and does not mean anything is wrong. Server owners can use any setup below so players never see it.
 
-- **Verify**: get the full fingerprint from the server operator (`/automodpack host fingerprint`), paste it, and press **Verify**. A [pinned address](#pinned-address) works too. Get it from a place you trust, like the server's Discord. Neither grants access, so both are safe to share.
-- **Skip**: asks you to type `I accept the risk` after 10 seconds and trusts whatever answered without checking it.
+The screen greets you by name, shows the server address, and says AutoModpack will get the mods you need to play there. Press **Accept** only if you trust that server. **Cancel** installs nothing.
 
-Both choices save a pin for that address across all your instances, so the screen does not return. To remove it, select the server in the multiplayer menu, press **Edit**, and press **Server pin (click twice)** twice.
+**Accept** saves a pin for that address across all your instances, so the screen does not return. To remove it, select the server in the multiplayer menu, press **Edit**, and press **Server pin (click twice)** twice.
 
-A server on AutoModpack rc.8 or older shows **Certificate verification** with its certificate fingerprint instead. So does a server behind a tunnel or proxy that handles TLS, which shows the front's certificate; ask its owner for a pinned address.
+A later join still stops if that saved pin no longer matches. See [Server identity mismatch](#server-identity-mismatch) and [Certificate mismatch](#certificate-mismatch).
 
 ## Make the screen never appear
 
@@ -47,7 +46,7 @@ Any domain works, with or without [DNSSEC](https://www.cloudflare.com/learning/d
    _automodpack.play.example.com. IN TXT "v=amp2;fp=<fingerprint>"
    ```
 
-Players read the record over HTTPS from Cloudflare, Quad9, Google, and Control D, and every resolver that answers must agree. A broken record stops the connection, a record naming another key shows [Server identity mismatch](#server-identity-mismatch), and a missing record falls through to the verification screen.
+Players read the record over HTTPS from Cloudflare, Quad9, Google, and Control D, and every resolver that answers must agree. A broken record stops the connection, a record naming another key shows [Server identity mismatch](#server-identity-mismatch), and a missing record falls through to the welcome screen.
 
 Without DNSSEC, at least three resolvers must agree on the first join, and the player's game saves the Server fingerprint pin from then on. With DNSSEC, players stay verified through DNS without storing a pin, remembering a match for up to 5 minutes and a missing record for up to 30 seconds (or less if the record's TTL is shorter), so update the record before you replace the key.
 
@@ -63,7 +62,7 @@ Any mod running on the Minecraft server can read `automodpack/credentials/privat
 2. Put the private key in `automodpack/credentials/private-key.pem` in PKCS#8 PEM format (Certbot's `privkey.pem`), readable only by the server user (`chmod 600`).
 3. Run `/automodpack host restart`.
 
-A revoked certificate is refused, and one whose revocation status cannot be checked falls back to the DNS record or the verification screen. With only a key, AutoModpack makes a self-signed certificate for it, and with only a certificate, the modpack host does not start. A tunnel's certificate names the tunnel instead of your address, so behind a tunnel use a pinned address or a DNS record.
+A revoked certificate is refused, and one whose revocation status cannot be checked falls back to the DNS record or the welcome screen. With only a key, AutoModpack makes a self-signed certificate for it, and with only a certificate, the modpack host does not start. A tunnel's certificate names the tunnel instead of your address, so behind a tunnel use a pinned address or a DNS record.
 
 ## How the check works
 
@@ -77,15 +76,15 @@ AutoModpack sends your download secret only over a connection it trusts. It stop
 2. **A CA certificate** whose names cover the typed address.
 3. **A DNS record** that names the certificate.
 4. **The server's signature**, under the known Server fingerprint, when it names the certificate the server presents.
-5. **The player**, on the verification screen, and the answer becomes a pin.
+5. **The player**, on the welcome screen, and **Accept** becomes a pin.
 
-With a known Server fingerprint, the verification screen never appears, and a connection none of these vouch for still syncs the signed pack without the secret. Without one, a saved certificate pin that does not match shows [Certificate mismatch](#certificate-mismatch).
+With a known Server fingerprint, the welcome screen never appears, and a connection none of these vouch for still syncs the signed pack without the secret. Without one, a saved certificate pin that does not match shows [Certificate mismatch](#certificate-mismatch).
 
-**Verify**, **Skip**, adding a pinned address, and importing a bootstrap file all save pins, and a pinned address or bootstrap import replaces any pins the address had.
+**Accept**, adding a pinned address, and importing a bootstrap file all save pins, and a pinned address or bootstrap import replaces any pins the address had.
 
 ## Server identity mismatch
 
-When a server cannot prove the Server fingerprint saved for its address, AutoModpack shows **Server identity mismatch** with both fingerprints and downloads nothing. Either the owner replaced or lost the signing key, or someone else answers on that address. Only the owner can tell you which, so ask through a channel you trust. If the change is real, add the owner's new pinned address in **Edit Server**, or remove the old pin as described [above](#on-the-verification-screen) and join again.
+When a server cannot prove the Server fingerprint saved for its address, AutoModpack shows **Server identity mismatch** with both fingerprints and downloads nothing. Either the owner replaced or lost the signing key, or someone else answers on that address. Only the owner can tell you which, so ask through a channel you trust. If the change is real, add the owner's new pinned address in **Edit Server**, or remove the old pin as described [above](#on-the-welcome-screen) and join again.
 
 <Callout variant="warning">
 Server owners: back up `automodpack/credentials/signing-key`. Losing it gives your server a new identity, and every returning player sees this screen until they remove the old pin, including players who joined through a CA certificate or a non-DNSSEC DNS record.
@@ -93,7 +92,7 @@ Server owners: back up `automodpack/credentials/signing-key`. Losing it gives yo
 
 ## Certificate mismatch
 
-When your game has no Server fingerprint for the address, as with a server on AutoModpack rc.8 or older, its certificate pin is the only check. When that pin does not match, AutoModpack shows **Certificate mismatch** with both fingerprints and downloads nothing. Either the certificate changed (a renewal, a new host, a new proxy) or someone else answers on that address, and only the owner can tell you which, so ask through a channel you trust. If the change is real, use the owner's new pinned address, or remove the old pin as described [above](#on-the-verification-screen) and check again.
+When your game has no Server fingerprint for the address, as with a server on AutoModpack rc.8 or older, its certificate pin is the only check. When that pin does not match, AutoModpack shows **Certificate mismatch** with both fingerprints and downloads nothing. Either the certificate changed (a renewal, a new host, a new proxy) or someone else answers on that address, and only the owner can tell you which, so ask through a channel you trust. If the change is real, use the owner's new pinned address, or remove the old pin as described [above](#on-the-welcome-screen) and check again.
 
 When an installed pack is offered from a different address, **New server address** asks first. Press **Refuse** unless you expected the move, because someone else could be offering that pack. **Allow** remembers the address for this pack, and the identity check still runs on every connection.
 
@@ -101,9 +100,7 @@ When an installed pack is offered from a different address, **New server address
 
 AutoModpack looks up every mod jar on Modrinth and CurseForge and downloads the ones it finds from there. Those sites scan uploads for malware but can miss some, and configs, scripts, and other files always come from the server unchecked.
 
-A mod found on neither site is usually a custom mod or a small patch, but AutoModpack cannot check that. A bad mod can also be on Modrinth or CurseForge. Before installing mods found on neither, AutoModpack lists them and locks **Install** or **Update** for 10 seconds. The list also appears when Modrinth or CurseForge cannot be reached, with a line saying so, so try again later if you expected a clean pack.
-
-**Trust this modpack from now on** lets later updates of that pack install at game start without the warning. Trust covers only that pack and never skips the server identity checks, and it ends 90 days after the last update this computer installed, or sooner with **Untrust modpack** in [Modpack settings](managing-modpacks#modpack-settings). For extra safety, run the game in the sandbox that Pandora and the Modrinth App offer (see [launchers](compatibility/launchers)).
+A mod found on neither site is usually a custom mod or a small patch, but AutoModpack cannot check that. A bad mod can also be on Modrinth or CurseForge. Accepting **Welcome** trusts that pack, so later updates of mods found on neither site can install at game start. Trust covers only that pack and never skips the server identity checks, and it ends 90 days after the last update this computer installed, or sooner with **Untrust modpack** in [Modpack settings](managing-modpacks#modpack-settings). For extra safety, run the game in the sandbox that Pandora and the Modrinth App offer (see [launchers](compatibility/launchers)).
 
 ## Download access
 

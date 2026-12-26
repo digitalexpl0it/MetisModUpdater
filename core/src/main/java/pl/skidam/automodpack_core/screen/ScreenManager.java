@@ -2,6 +2,7 @@ package pl.skidam.automodpack_core.screen;
 
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -13,6 +14,7 @@ import java.util.concurrent.TimeoutException;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import pl.skidam.automodpack_core.modpack.generation.SelectedModpackTarget;
 import pl.skidam.automodpack_core.protocol.CertificateTrustCancelledException;
 import pl.skidam.automodpack_core.protocol.ManualVerify;
 import pl.skidam.automodpack_core.utils.Throwables;
@@ -95,31 +97,36 @@ public final class ScreenManager {
 		return instance.show(Objects.requireNonNull(prompt, "prompt"));
 	}
 
-	/** The Verify step for one unvouched certificate: shows what {@code verify} offers, and a paste of either fingerprint verifies. */
+	/**
+	 * First join of a server nothing vouches for yet. Accept pins the certificate and signer the same way Verify and Skip
+	 * used to; Cancel installs nothing.
+	 */
 	public static void validation(ManualVerify verify, String origin, Runnable validated, Runnable canceled) {
-		Prompt prompt = Prompts.fingerprintVerification(
-				verify.displayedFingerprint(), verify.acceptedFingerprints(), verify.signer() != null, origin);
-		instance.show(prompt).thenAccept(answer -> {
-			switch (answer) {
-				case Prompts.VERIFY -> {
-					waiting();
-					validated.run();
-				}
-				case Prompts.SKIP -> presentSkip(verify, origin, validated, canceled);
-				default -> canceled.run();
-			}
-		});
-	}
-
-	private static void presentSkip(ManualVerify verify, String origin, Runnable validated, Runnable canceled) {
-		instance.show(Prompts.skipVerification(origin)).thenAccept(answer -> {
-			if (Prompts.CONFIRM_SKIP.equals(answer)) {
+		Objects.requireNonNull(verify, "verify");
+		instance.show(Prompts.welcomeJoin(origin)).thenAccept(answer -> {
+			if (Prompts.ACCEPT.equals(answer)) {
 				waiting();
 				validated.run();
 				return;
 			}
-			validation(verify, origin, validated, canceled);
+			canceled.run();
 		});
+	}
+
+	/**
+	 * Opens group selection when the pack has choosable groups that still need a player choice. Headless adapters
+	 * continue immediately with the current selection.
+	 */
+	public static boolean chooseGroups(
+			SelectedModpackTarget target,
+			String origin,
+			Set<String> newGroups,
+			ReviewConsent actions,
+			Runnable onChosen,
+			Runnable onCancel) {
+		return instance.chooseGroups(
+				Objects.requireNonNull(target, "target"), origin == null ? "" : origin,
+				newGroups == null ? Set.of() : newGroups, actions, onChosen, onCancel);
 	}
 
 	public static void originChange(

@@ -65,12 +65,20 @@ public final class AdvertiseFetcher {
 
 	/** Fetches the advertisement from {@code connection}'s endpoint under its origin's trust ladder. */
 	public static CompletableFuture<WireJsons.AdvertiseFields> fetchAsync(ConnectionJsons.ConnectionInfo connection) {
+		return fetchAsync(connection, true);
+	}
+
+	/** Fetches the advertisement; launch-time lookups keep {@code allowAskingUser} false so Welcome never appears. */
+	public static CompletableFuture<WireJsons.AdvertiseFields> fetchAsync(
+			ConnectionJsons.ConnectionInfo connection,
+			boolean allowAskingUser) {
 		if (isEssentialRelayHost(connection.origin)) {
 			return CompletableFuture.failedFuture(
 					new IOException("Essential world hosting relay does not expose a reachable AutoModpack endpoint"));
 		}
 		return DownloadClient
-				.createAsync(connection, null, ManifestFetcher.manualValidationCallbackAsync(connection, true))
+				.createAsync(
+						connection, null, ManifestFetcher.manualValidationCallbackAsync(connection, allowAskingUser))
 				.thenCompose(transport -> transport.fetchAdvertisement().thenApply(bytes -> {
 					WireJsons.AdvertiseFields ad = WireJsons.AdvertiseFields
 							.fromJson(new String(bytes, StandardCharsets.UTF_8));

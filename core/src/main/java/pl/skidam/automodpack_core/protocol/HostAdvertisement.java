@@ -40,6 +40,11 @@ public final class HostAdvertisement {
 		ad.loaderVersion = env == null || !advertiseVersions ? null : nullIfBlank(env.loaderVersion());
 		ad.required = config != null && config.requireAutoModpack;
 		ad.secretRequired = config != null && config.validateSecrets;
+		HostJar.current().ifPresent(jar -> {
+			ad.jarSha1 = jar.sha1();
+			ad.jarSize = jar.size();
+			ad.jarFileName = jar.fileName();
+		});
 	}
 
 	public static void describeConnect(WireJsons.ConnectFields connect) {

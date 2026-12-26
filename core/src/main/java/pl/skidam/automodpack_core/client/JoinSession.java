@@ -169,6 +169,9 @@ public final class JoinSession {
 		if (!selfCheck && !requireAutoModpack && !JoinVersionPolicy.syncedFromOrigin(storage, connectionInfo.origin)) {
 			return offerModpack(attempt, connectionInfo, secret, versionSync);
 		}
+		if (versionSync != null && versionSync.get()) {
+			return CompletableFuture.completedFuture(JoinOutcome.UPDATE_REQUIRED);
+		}
 		return fetchAndReconcile(attempt, connectionInfo, secret, Resumed.LIVE);
 	}
 
@@ -184,6 +187,9 @@ public final class JoinSession {
 			Supplier<Boolean> versionSync) {
 		if (!attempt.prompts.hasScreen()) {
 			LOGGER.info("No screen available, treating the offered modpack as required");
+			if (versionSync != null && versionSync.get()) {
+				return CompletableFuture.completedFuture(JoinOutcome.UPDATE_REQUIRED);
+			}
 			return fetchAndReconcile(attempt, connectionInfo, secret, Resumed.LIVE);
 		}
 		LOGGER.info("The server offers its modpack; asking the player before any sync");

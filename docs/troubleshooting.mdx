@@ -14,7 +14,7 @@ These show on the disconnect screen, or on an AutoModpack screen that stops the 
 | `This server does not accept your mod loader. Join with <loader>.` | The pack is for another loader. Use an instance with that loader; see [game versions](compatibility/game-versions). |
 | `You are not authorized to join this server!` | You are not whitelisted or are banned. Ask the owner. |
 | `[AutoModpack] Your client stopped this connection: the server's certificate does not match the certificate saved for this server.` | The server's certificate changed. See [certificate mismatch](security#certificate-mismatch). |
-| `[AutoModpack] Certificate verification was dismissed. Reconnect and verify the certificate to join.` | You closed the certificate check. Join again and compare the fingerprint. |
+| `[AutoModpack] Certificate verification was dismissed. Reconnect and verify the certificate to join.` | You pressed **Cancel** on **Welcome**. Join again and accept if you trust the server. |
 | `[AutoModpack] Join cancelled.` | You pressed **Back** on an AutoModpack screen. Join again. |
 | `AutoModpack is generating modpack. Please wait a moment and try again.` | The server is publishing. Join again soon. |
 | `AutoModpack modpack hosting is unavailable on the server. Ask the admin to check the server log and try again later.`<br />`[AutoModpack] Host server error. Please contact server administrator to check the server logs!` | Server owner: check the log, download address, and any proxy. See [hosting](hosting). |
@@ -85,4 +85,4 @@ The crash report names the reason:
 
 When you ask for help, send `logs/latest.log` from the game or server folder. If an update finished outside the game, also send `automodpack/helper/last-helper-run.log`, and for problems with the restart window, `automodpack/helper/last-gui-run.log`.
 
-Ask on [Discord](https://discord.gg/hS6aMyeA9P), or open an issue on [GitHub](https://github.com/Skidamek/AutoModpack/issues). Include the Minecraft version, the loader, and the log of the failing side.
+Open an issue on [GitHub](https://github.com/digitalexpl0it/MetisModUpdater/issues). Include the Minecraft version, the loader, and the log of the failing side. Official AutoModpack bugs belong on the [AutoModpack issue tracker](https://github.com/Skidamek/AutoModpack/issues).

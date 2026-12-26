@@ -4,9 +4,9 @@ AutoModpack installs a server's modpack for you and keeps it up to date. Install
 
 ## Install
 
-1. Download AutoModpack from [Modrinth](https://modrinth.com/mod/automodpack) or [CurseForge](https://www.curseforge.com/minecraft/mc-mods/automodpack). One file works for every supported Minecraft version and mod loader.
+1. Get this server's AutoModpack jar (`automodpack-5.0.0-metis.*`). Official Modrinth and CurseForge AutoModpack builds do not join this line.
 2. Make a new instance with the Minecraft version and mod loader the server uses.
-3. Put the AutoModpack jar in the instance's `mods` folder.
+3. Put that AutoModpack jar in the instance's `mods` folder. The first install is by hand.
 4. Start the game and join the server.
 
 Use a new, empty instance for each server if you can.
@@ -17,21 +17,11 @@ Use a new, empty instance for each server if you can.
 
 Some servers let you play without their pack. You then see **Modpack available**: **Install modpack** installs it, **Join without it** plays without it until you are asked again the next time you join, and **Back** cancels the join.
 
-### Checking the server
+### Welcome
 
-You may see **Server verification**, which checks the server once before you download from it. Get the full fingerprint from the server operator, paste it, and press **Verify**, and the screen does not come back for that server. [Security](security) explains the screen and how owners can make it never appear.
+The first time you join a server by its plain address, **Welcome** greets you by name and shows the server address you typed. It says AutoModpack will get the mods you need to play there. Press **Accept** only if you trust that server. **Cancel** installs nothing. After Accept, AutoModpack remembers that server and later joins skip this screen. A [pinned address](security#pinned-address), [DNS record](security#dns-record), or [bootstrap file](hosting#bootstrap-files) also skips it.
 
-### Set up this modpack
-
-The next screen shows the pack, its server, the download size, and how many mods, resource packs, shader packs, other files, and optional groups it has, followed by:
-
-- A list of the mod files on neither site. Malware has been spread this way, so if a stranger invited you to the server, do not install the pack. **Install** stays locked for 10 seconds so you can read the list.
-- **Move N mods you added to Timeline** starts unticked, so mods already in your `mods` folder stay in place. They can clash with the pack, so moving them is safer. You can restore them from [Timeline & Storage](managing-modpacks#timeline-and-storage). If you go back to before the install and join again, it starts ticked when you already moved the same mods for this pack.
-- **Trust this modpack from now on** lets later updates with mods on neither site install at game start. See [mods not on Modrinth or CurseForge](security#mods-not-on-modrinth-or-curseforge).
-
-**See files** lists every file in the pack. Select a mod, resource pack or shader pack to get links to its Modrinth and CurseForge pages. For files already on your computer it also shows what is inside, such as the author a mod names, and what an update changed.
-
-**Install** installs the pack, **Customize** picks [optional groups](#choose-optional-groups), and **Back** cancels.
+If the pack has [optional groups](#choose-optional-groups), **Group selection** appears next. Otherwise the download starts immediately. Mods already in your `mods` folder stay in place.
 
 ### Download
 
@@ -58,8 +48,7 @@ At the next game start, AutoModpack installs the server's update before Minecraf
 
 These cases wait for a join instead:
 
-- The first install, unless the server gave you an install bootstrap file.
-- The update has mods not on Modrinth or CurseForge, and you do not trust the pack.
+- The first install still needs [Group selection](#choose-optional-groups), unless the server gave you an install bootstrap file.
 - The update needs files from the CurseForge website. A **Modpack update waiting** message tells you.
 - The update needs a different Minecraft version or mod loader that AutoModpack cannot switch.
 - You turned off `update-selected-modpack-on-launch`.
@@ -67,7 +56,7 @@ These cases wait for a join instead:
 
 When the server cannot be reached, or its certificate is not trusted yet or changed, the game starts with the files you have.
 
-When you join with an older pack, AutoModpack updates it before you get in. An update that changes none of your files installs without a screen, and one that changes files first shows **Review update** with what will change. **Back** on that screen cancels the join and [detaches](#detached-packs) the pack.
+When you join with an older pack, AutoModpack updates it before you get in. Ordinary file updates install without a screen. **Group selection** appears only when the pack has optional groups and you have not chosen yet, or a new optional group appeared. A server identity mismatch still stops the join.
 
 ### With launch updates off
 
@@ -85,7 +74,7 @@ When you join with a detached pack, **Modpack not synced** asks what to do. **Co
 
 ## Choose optional groups
 
-Some packs have optional groups, like a shader pack or extra mods. Open **Group selection** with **Customize** on the first install, or from **Modpacks**, the pack, then **Pack groups**.
+Some packs have optional groups, like a shader pack or extra mods. **Group selection** opens on the first install when the pack has extras, and later if a new optional group appears. You can also open it from **Modpacks**, the pack, then **Pack groups**.
 
 - Tick the groups you want. **Required** groups are always included.
 - **Choose one** groups take exactly one choice; **Choose at most one** also offers **None**.
@@ -115,7 +104,7 @@ A pack cannot put files in `saves`, `screenshots`, or `logs`, and AutoModpack on
 
 The server and your game must match on Minecraft version and mod loader.
 
-- **Different AutoModpack version**: with `sync-automodpack-version` on, the game downloads the server's version, newer or older, and restarts. A required pack does this without asking; when Modrinth has no build, the join stops until you install the version it needs. An optional pack shows **Different AutoModpack version** on the first join when the two versions cannot work together, with **Update** or **Join without it**.
+- **Different AutoModpack version**: with `sync-automodpack-version` on, a client on this server's AutoModpack line downloads the jar the server is running and restarts. A required pack does this without asking, including when the version string matches but the jar itself changed. When the server cannot offer that jar, the join stops until you install the version it needs. An optional pack shows **Different AutoModpack version** on the first join when the two versions cannot work together, with **Update** or **Join without it**. Official AutoModpack builds still take a matching version from Modrinth.
 - **Different Minecraft version** or **Different mod loader**: **Switch version** changes the instance for you on [launchers that allow it](compatibility/launchers), and **Install anyway** installs the pack now so you can switch the instance yourself.
 
 If you start the game on the wrong version for your pack, the pack does not load, and **Modpack not loaded** names the version to switch to. [Game versions](compatibility/game-versions) has more.

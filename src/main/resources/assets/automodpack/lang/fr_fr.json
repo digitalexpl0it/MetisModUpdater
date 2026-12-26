@@ -724,5 +724,11 @@
   "automodpack.manualDownload.pending": "Cliquer pour ouvrir sur CurseForge",
   "automodpack.manualDownload.done": "Téléchargé",
   "automodpack.manualDownload.openAll": "Tout ouvrir",
-  "automodpack.manualDownload.openFolder": "Ouvrir le dossier"
+  "automodpack.manualDownload.openFolder": "Ouvrir le dossier",
+  "automodpack.welcome.title": "Welcome!",
+  "automodpack.welcome.titleNamed": "Welcome, %s!",
+  "automodpack.welcome.server": "Server: %s",
+  "automodpack.welcome.automatic": "We'll get all the mods you need to play on this server.",
+  "automodpack.welcome.risk": "Press Accept only if you trust this server. Mods can run on your computer.",
+  "automodpack.welcome.accept": "Accept"
 }

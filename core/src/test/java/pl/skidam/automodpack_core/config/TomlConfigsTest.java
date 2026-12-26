@@ -50,7 +50,11 @@ class TomlConfigsTest {
 				text);
 		assertFalse(text.contains("[modpack.groups"), text);
 		assertFalse(text.contains("[categories"), text);
-		assertTrue(text.contains("from-server = [\"mods/*.jar\", \"kubejs/**\", \"emotes/*\"]"), text);
+		assertTrue(
+				text.contains(
+						"from-server = [\"mods/*.jar\", \"mods/**/*.jar\", \"kubejs/**\", \"emotes/*\", \"resourcepacks/**\", \"defaultconfigs/**\", \"datapacks/**\", \"global_packs/**\", \"config/openloader/**\", \"config/paxi/**\"]"),
+				text);
+		assertEquals(ServerConfigJsons.FACTORY_FROM_SERVER, List.copyOf(config.modpack.groups.get("main").fromServer));
 		assertFalse(
 				text.contains("name = \"Core\""),
 				"the main group must not ship a name the admin never wrote:\n" + text);
@@ -392,6 +396,27 @@ class TomlConfigsTest {
 		reread = TomlConfigs.read(server(), ServerConfigFieldsV3.class).orElseThrow();
 		assertEquals(CategoryPickMode.EXACTLY_ONE, reread.modpack.categories.get("lighting").pick);
 		assertEquals(GroupSelectionMode.RECOMMENDED, reread.modpack.groups.get("iris").selection);
+	}
+
+	@Test
+	void legacyFactoryFromServerMigratesAndCustomListsStayPut() throws IOException {
+		Files.writeString(
+				server(),
+				"exclude = [\"**/.*\", \"**/.*/**\", \"**/*.{tmp,disabled,bak}\"]\n[groups.main]\nfrom-server = [\"mods/*.jar\", \"kubejs/**\", \"emotes/*\"]\nselection = \"REQUIRED\"\n",
+				StandardCharsets.UTF_8);
+		ServerConfigFieldsV3 legacy = TomlConfigs.read(server(), ServerConfigFieldsV3.class).orElseThrow();
+		assertTrue(ServerConfigJsons.migrateLegacyFactoryFromServer(legacy));
+		assertEquals(ServerConfigJsons.FACTORY_FROM_SERVER, List.copyOf(legacy.modpack.groups.get("main").fromServer));
+		assertTrue(legacy.modpack.exclude.contains("kubejs/server_scripts/**"));
+		assertTrue(ServerConfigJsons.missingFactoryFromServerRules(legacy).isEmpty());
+
+		Files.writeString(
+				server(), "[groups.main]\nfrom-server = [\"mods/*.jar\"]\nselection = \"REQUIRED\"\n",
+				StandardCharsets.UTF_8);
+		ServerConfigFieldsV3 custom = TomlConfigs.read(server(), ServerConfigFieldsV3.class).orElseThrow();
+		assertFalse(ServerConfigJsons.migrateLegacyFactoryFromServer(custom));
+		assertEquals(Set.of("mods/*.jar"), custom.modpack.groups.get("main").fromServer);
+		assertTrue(ServerConfigJsons.missingFactoryFromServerRules(custom).contains("datapacks/**"));
 	}
 
 	@Test

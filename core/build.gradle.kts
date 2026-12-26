@@ -113,6 +113,13 @@ val compressOneCrlSnapshot =
 tasks.named<ProcessResources>("processResources") {
 	dependsOn(compressOneCrlSnapshot)
 	from(compressOneCrlSnapshot.flatMap { it.output })
+	val githubOwner = (findProperty("github_owner") as String?)?.trim().orEmpty()
+	val githubRepo = (findProperty("github_repo") as String?)?.trim().orEmpty()
+	inputs.property("github_owner", githubOwner)
+	inputs.property("github_repo", githubRepo)
+	filesMatching("automodpack-github.properties") {
+		expand("github_owner" to githubOwner, "github_repo" to githubRepo)
+	}
 }
 
 // Relative, so every game folder a test makes keeps its own store: a test that names none must not write into the one of

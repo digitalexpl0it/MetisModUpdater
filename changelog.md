@@ -26,6 +26,10 @@ This fork starts from AutoModpack 5.0.0-rc.11. Player-facing notes for earlier u
 
 ## Unreleased
 
+### GitHub build
+
+- Plugin lookup asks the Gradle Plugin Portal before Maven Central, and Maven Central downloads can come from Google's mirror. GitHub runners otherwise fail while resolving the Foojay toolchain plugin.
+
 ### Join hash sync and jar install
 
 - A required or already-synced join now runs AutoModpack version sync even when the advertised version matches and only the jar hash changed.

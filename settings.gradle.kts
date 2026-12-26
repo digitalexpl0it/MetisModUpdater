@@ -1,8 +1,11 @@
 pluginManagement {
 	repositories {
 		mavenLocal()
-		mavenCentral()
+		// Plugin markers live on the portal. Maven Central answers 404 or 429 for those
+		// lookups, and a 429 stops resolution before the portal is tried.
 		gradlePluginPortal()
+		maven("https://maven-central.storage-download.googleapis.com/maven2/") { name = "GoogleMavenCentralMirror" }
+		mavenCentral()
 		maven("https://maven.fabricmc.net/") { name = "Fabric" }
 		maven("https://maven.neoforged.net/releases/") { name = "NeoForged" }
 		maven("https://maven.kikugie.dev/snapshots") { name = "KikuGie" }
